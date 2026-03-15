@@ -1,4 +1,6 @@
 // micro-mcp-transport-sse：基于 JDK HttpServer 的 SSE 传输实现
 dependencies {
     implementation project(':micro-mcp-transport-api')
+    implementation project(':micro-mcp-config')
+    implementation project(':micro-mcp-core')
 }

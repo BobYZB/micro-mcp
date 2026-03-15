@@ -1,4 +1,5 @@
 // micro-mcp-transport-api：传输层抽象接口 + SPI 定义
 dependencies {
     implementation project(':micro-mcp-core')
+    implementation project(':micro-mcp-config')
 }

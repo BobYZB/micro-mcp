@@ -1,4 +1,6 @@
 // micro-mcp-transport-stdio：标准输入输出传输实现
 dependencies {
     implementation project(':micro-mcp-transport-api')
+    implementation project(':micro-mcp-config')
+    implementation project(':micro-mcp-core')
 }
