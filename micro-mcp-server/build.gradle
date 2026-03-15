@@ -3,6 +3,7 @@ dependencies {
     implementation project(':micro-mcp-core')
     implementation project(':micro-mcp-protocol')
     implementation project(':micro-mcp-transport-api')
+    implementation project(':micro-mcp-transport-sse')
     implementation project(':micro-mcp-adapter-api')
     implementation project(':micro-mcp-security')
     implementation project(':micro-mcp-config')
