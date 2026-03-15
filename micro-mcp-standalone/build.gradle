@@ -10,9 +10,11 @@ application {
 dependencies {
     implementation project(':micro-mcp-server')
     implementation project(':micro-mcp-config')
+    implementation project(':micro-mcp-transport-stdio')
+    implementation project(':micro-mcp-transport-api')
+    implementation project(':micro-mcp-core')
     // 运行时传输层实现（通过 SPI 发现）
     runtimeOnly project(':micro-mcp-transport-sse')
-    runtimeOnly project(':micro-mcp-transport-stdio')
     runtimeOnly project(':micro-mcp-transport-websocket')
     // 运行时适配器实现
     runtimeOnly project(':micro-mcp-adapter-rest')
