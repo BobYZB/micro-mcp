@@ -1,0 +1,32 @@
+// micro-mcp-standalone：独立进程启动器
+plugins {
+    id 'application'
+}
+
+application {
+    mainClass = 'io.micromcp.standalone.McpStandaloneMain'
+}
+
+dependencies {
+    implementation project(':micro-mcp-server')
+    implementation project(':micro-mcp-config')
+    // 运行时传输层实现（通过 SPI 发现）
+    runtimeOnly project(':micro-mcp-transport-sse')
+    runtimeOnly project(':micro-mcp-transport-stdio')
+    runtimeOnly project(':micro-mcp-transport-websocket')
+    // 运行时适配器实现
+    runtimeOnly project(':micro-mcp-adapter-rest')
+}
+
+// 打包为 fat jar
+tasks.register('fatJar', Jar) {
+    archiveClassifier = 'all'
+    manifest {
+        attributes 'Main-Class': application.mainClass.get()
+    }
+    from {
+        configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
+    }
+    with jar
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}

@@ -1,0 +1,4 @@
+// micro-mcp-core：核心领域模型、注解、SPI 定义
+// 无额外第三方依赖（仅继承 slf4j）
+dependencies {
+}

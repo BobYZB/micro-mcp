@@ -1,0 +1,43 @@
+// ============================================================
+// 根项目构建配置
+// ============================================================
+allprojects {
+    group   = 'io.micromcp'
+    version = '0.1.0-SNAPSHOT'
+
+    repositories {
+        mavenCentral()
+    }
+}
+
+subprojects {
+    apply plugin: 'java'
+
+    java {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+
+    // UTF-8 编译
+    compileJava.options.encoding   = 'UTF-8'
+    compileTestJava.options.encoding = 'UTF-8'
+
+    // 公共依赖：日志门面
+    dependencies {
+        implementation 'org.slf4j:slf4j-api:1.7.36'
+
+        // 测试
+        testImplementation 'junit:junit:4.13.2'
+    }
+
+    // 生成 sources jar
+    java {
+        withSourcesJar()
+    }
+
+    test {
+        testLogging {
+            events 'passed', 'skipped', 'failed'
+        }
+    }
+}

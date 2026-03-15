@@ -1,0 +1,5 @@
+// micro-mcp-config：配置加载，依赖 SnakeYAML 解析 YAML
+dependencies {
+    implementation project(':micro-mcp-core')
+    implementation 'org.yaml:snakeyaml:1.33'
+}

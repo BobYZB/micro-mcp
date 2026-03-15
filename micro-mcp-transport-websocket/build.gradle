@@ -1,0 +1,5 @@
+// micro-mcp-transport-websocket：基于 Java-WebSocket 的 WebSocket 传输实现
+dependencies {
+    implementation project(':micro-mcp-transport-api')
+    implementation 'org.java-websocket:Java-WebSocket:1.5.4'
+}

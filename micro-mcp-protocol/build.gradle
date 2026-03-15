@@ -1,0 +1,5 @@
+// micro-mcp-protocol：MCP 协议实现（JSON-RPC 2.0），依赖 Gson
+dependencies {
+    implementation project(':micro-mcp-core')
+    implementation 'com.google.code.gson:gson:2.10.1'
+}

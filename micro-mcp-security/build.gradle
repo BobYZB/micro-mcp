@@ -1,0 +1,6 @@
+// micro-mcp-security：认证、授权、速率限制
+dependencies {
+    implementation project(':micro-mcp-core')
+    implementation project(':micro-mcp-protocol')
+    implementation 'com.google.code.gson:gson:2.10.1'
+}

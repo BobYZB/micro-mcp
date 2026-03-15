@@ -1,0 +1,4 @@
+// micro-mcp-scanner：注解包扫描器，纯 JDK 实现，无额外依赖
+dependencies {
+    implementation project(':micro-mcp-core')
+}

@@ -1,0 +1,6 @@
+// micro-mcp-adapter-rest：REST 协议适配器实现
+dependencies {
+    implementation project(':micro-mcp-adapter-api')
+    implementation project(':micro-mcp-scanner')
+    implementation 'com.google.code.gson:gson:2.10.1'
+}
