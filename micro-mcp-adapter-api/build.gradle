@@ -1,4 +1,5 @@
 // micro-mcp-adapter-api：协议适配器抽象接口 + SPI 定义
 dependencies {
     implementation project(':micro-mcp-core')
+    implementation project(':micro-mcp-config')
 }
