@@ -2,4 +2,5 @@
 dependencies {
     implementation project(':micro-mcp-core')
     implementation 'com.google.code.gson:gson:2.10.1'
+    testImplementation project(':micro-mcp-server')
 }

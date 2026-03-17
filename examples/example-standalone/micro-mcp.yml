@@ -1,0 +1,21 @@
+server:
+  name: example-standalone
+  version: 1.0.0
+
+transport:
+  type: sse
+  port: 8080
+  basePath: /mcp
+  host: 0.0.0.0
+
+scanner:
+  recursive: true
+
+security:
+  enabled: false
+
+adapters:
+  - protocol: rest
+    baseUrl: http://localhost:8081
+    connectTimeout: 5000
+    readTimeout: 5000

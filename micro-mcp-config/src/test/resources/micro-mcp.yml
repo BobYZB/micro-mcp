@@ -1,0 +1,19 @@
+server:
+  name: test-server
+  version: 1.2.3
+transport:
+  type: sse
+  port: 9090
+  basePath: /api
+  host: 127.0.0.1
+scanner:
+  basePackages:
+    - io.example
+  recursive: false
+security:
+  enabled: true
+adapters:
+  - protocol: rest
+    baseUrl: http://localhost:8080
+    connectTimeout: 3000
+    readTimeout: 6000

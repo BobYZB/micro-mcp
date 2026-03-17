@@ -8,4 +8,5 @@ dependencies {
     implementation project(':micro-mcp-security')
     implementation project(':micro-mcp-config')
     implementation project(':micro-mcp-scanner')
+    testImplementation project(':micro-mcp-transport-stdio')
 }

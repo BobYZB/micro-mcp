@@ -1,16 +1,16 @@
-// micro-mcp-sdk：嵌入式 SDK，用户单一依赖入口
 plugins {
     id 'java-library'
 }
 
 dependencies {
-    // 传递所有必要模块
+    api project(':micro-mcp-core')
     api project(':micro-mcp-server')
     api project(':micro-mcp-config')
-    // 传输层实现（通过 SPI 发现）
+    api project(':micro-mcp-transport-api')
+    compileOnly project(':micro-mcp-transport-sse')
+    compileOnly project(':micro-mcp-transport-stdio')
     runtimeOnly project(':micro-mcp-transport-sse')
     runtimeOnly project(':micro-mcp-transport-stdio')
     runtimeOnly project(':micro-mcp-transport-websocket')
-    // 适配器实现
     runtimeOnly project(':micro-mcp-adapter-rest')
 }
