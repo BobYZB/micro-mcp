@@ -66,7 +66,7 @@ public class PromptDefinitionTest {
                 .build();
 
         assertFalse(arg.isRequired());
-        assertNull(arg.getDescription()); // description is optional on PromptArgument... wait check spec
+        assertEquals("Output format", arg.getDescription());
     }
 
     @Test

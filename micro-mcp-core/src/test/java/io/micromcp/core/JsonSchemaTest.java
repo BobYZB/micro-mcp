@@ -24,8 +24,8 @@ public class JsonSchemaTest {
         JsonSchema schema = JsonSchema.string("A string value");
         assertEquals("string", schema.getType());
         assertEquals("A string value", schema.getDescription());
-        assertNull(schema.getProperties());
-        assertNull(schema.getRequired());
+        assertTrue(schema.getProperties().isEmpty());
+        assertTrue(schema.getRequired().isEmpty());
     }
 
     @Test
