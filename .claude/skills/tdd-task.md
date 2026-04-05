@@ -37,6 +37,7 @@ Requirements:
 - Follow existing test conventions in the project
 - Use JUnit 4 (compatible with Java 8)
 - Tests must compile but are expected to FAIL at this stage (no implementation yet)
+- Run `/test-review` checklist on all test cases before presenting to user
 - Present the test cases to the user for review before committing
 
 ### Step 3 — 提交测试用例 (Commit Test Cases)
