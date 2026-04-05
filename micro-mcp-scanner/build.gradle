@@ -1,0 +1,4 @@
+// micro-mcp-scanner: 注解扫描器
+dependencies {
+    implementation project(':micro-mcp-core')
+}

@@ -1,0 +1,8 @@
+// micro-mcp-server: 服务器组装 + Builder + 入口
+dependencies {
+    implementation project(':micro-mcp-core')
+    implementation project(':micro-mcp-protocol')
+    implementation project(':micro-mcp-transport')
+    implementation project(':micro-mcp-adapter')
+    implementation project(':micro-mcp-scanner')
+}

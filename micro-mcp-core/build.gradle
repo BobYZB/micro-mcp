@@ -1,0 +1,4 @@
+// micro-mcp-core: 领域模型、注解、核心接口
+// 无额外依赖，slf4j 由根配置提供
+dependencies {
+}
