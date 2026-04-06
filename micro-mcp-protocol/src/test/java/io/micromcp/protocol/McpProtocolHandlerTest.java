@@ -417,10 +417,10 @@ public class McpProtocolHandlerTest {
         registry.registerPrompt(PromptDefinition.builder()
                 .name("greet")
                 .description("A greeting prompt")
-                .renderer(args -> new PromptResult(
+                .renderer(args -> PromptResult.of(
                         "Greet",
                         Collections.singletonList(
-                                new PromptMessage("user",
+                                PromptMessage.user(
                                         io.micromcp.core.ContentItem.text("Hello!")))))
                 .build());
 
@@ -441,10 +441,10 @@ public class McpProtocolHandlerTest {
         registry.registerPrompt(PromptDefinition.builder()
                 .name("greet")
                 .description("Greet someone")
-                .renderer(args -> new PromptResult(
+                .renderer(args -> PromptResult.of(
                         "Greet",
                         Collections.singletonList(
-                                new PromptMessage("user",
+                                PromptMessage.user(
                                         io.micromcp.core.ContentItem.text("Hello!")))))
                 .build());
 
