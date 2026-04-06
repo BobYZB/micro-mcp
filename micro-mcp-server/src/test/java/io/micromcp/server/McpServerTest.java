@@ -1,0 +1,319 @@
+package io.micromcp.server;
+
+import io.micromcp.core.DefaultMcpRegistry;
+import io.micromcp.core.McpRegistry;
+import io.micromcp.protocol.McpProtocolHandler;
+import io.micromcp.transport.McpTransport;
+import io.micromcp.transport.MessageContext;
+import io.micromcp.transport.MessageHandler;
+import io.micromcp.transport.TransportConfig;
+import io.micromcp.transport.sse.SseTransport;
+import org.junit.After;
+import org.junit.Test;
+
+import java.net.ServerSocket;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * Tests for McpServerBuilder and McpServer lifecycle + message routing.
+ */
+public class McpServerTest {
+
+    private McpServer server;
+
+    @After
+    public void tearDown() {
+        if (server != null && server.isRunning()) {
+            server.stop();
+        }
+    }
+
+    // --- McpServerBuilder ---
+
+    @Test
+    public void testBuilderCreatesServer() {
+        server = McpServer.builder()
+                .transport(stubTransport())
+                .build();
+
+        assertNotNull(server);
+    }
+
+    @Test
+    public void testBuilderProvidesDefaultRegistry() {
+        server = McpServer.builder()
+                .transport(stubTransport())
+                .build();
+
+        assertNotNull(server.getRegistry());
+    }
+
+    @Test
+    public void testBuilderAcceptsCustomRegistry() {
+        McpRegistry customRegistry = new DefaultMcpRegistry();
+        server = McpServer.builder()
+                .transport(stubTransport())
+                .registry(customRegistry)
+                .build();
+
+        assertSame(customRegistry, server.getRegistry());
+    }
+
+    @Test
+    public void testBuilderFluentApiReturnsBuilder() {
+        // All builder methods must return the builder for chaining
+        McpServerBuilder builder = McpServer.builder()
+                .serverName("test-server")
+                .serverVersion("1.0.0")
+                .transport(stubTransport());
+
+        assertNotNull(builder);
+        server = builder.build();
+        assertNotNull(server);
+    }
+
+    @Test(expected = IllegalStateException.class)
+    public void testBuilderRequiresTransport() {
+        // Building without a transport should throw
+        McpServer.builder().build();
+    }
+
+    // --- McpServer lifecycle ---
+
+    @Test
+    public void testServerIsNotRunningBeforeStart() {
+        server = McpServer.builder()
+                .transport(stubTransport())
+                .build();
+
+        assertFalse(server.isRunning());
+    }
+
+    @Test
+    public void testServerIsRunningAfterStart() throws Exception {
+        server = McpServer.builder()
+                .transport(stubTransport())
+                .build();
+        server.start();
+
+        assertTrue(server.isRunning());
+    }
+
+    @Test
+    public void testServerIsNotRunningAfterStop() throws Exception {
+        server = McpServer.builder()
+                .transport(stubTransport())
+                .build();
+        server.start();
+        server.stop();
+
+        assertFalse(server.isRunning());
+    }
+
+    @Test
+    public void testStartTwiceIsIdempotent() throws Exception {
+        server = McpServer.builder()
+                .transport(stubTransport())
+                .build();
+        server.start();
+        server.start(); // must not throw
+
+        assertTrue(server.isRunning());
+    }
+
+    @Test
+    public void testStopWithoutStartDoesNotThrow() {
+        server = McpServer.builder()
+                .transport(stubTransport())
+                .build();
+
+        server.stop(); // must not throw
+        assertFalse(server.isRunning());
+    }
+
+    // --- Message routing: transport → codec → protocol handler ---
+
+    @Test
+    public void testServerWiresMessageHandlerToTransport() throws Exception {
+        // Use a recording stub transport to verify setMessageHandler was called
+        RecordingStubTransport recordingTransport = new RecordingStubTransport();
+        server = McpServer.builder()
+                .transport(recordingTransport)
+                .build();
+        server.start();
+
+        assertTrue("Expected setMessageHandler to be called on transport",
+                recordingTransport.isMessageHandlerSet());
+    }
+
+    @Test
+    public void testPingRequestRoutedThroughCodecAndHandler() throws Exception {
+        RecordingStubTransport recordingTransport = new RecordingStubTransport();
+        server = McpServer.builder()
+                .transport(recordingTransport)
+                .build();
+        server.start();
+
+        // Simulate the transport receiving a ping message
+        String pingJson = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}";
+        MessageContext ctx = new MessageContext("session-1", pingJson, null,
+                System.currentTimeMillis());
+        String response = recordingTransport.simulateIncomingMessage(ctx);
+
+        assertNotNull(response);
+        assertTrue("Expected JSON-RPC 2.0 response, got: " + response,
+                response.contains("\"jsonrpc\""));
+        assertTrue("Expected id:1 in response, got: " + response,
+                response.contains("\"id\""));
+        assertFalse("Expected no error in ping response, got: " + response,
+                response.contains("\"error\""));
+    }
+
+    @Test
+    public void testInitializeRequestReturnsProtocolVersion() throws Exception {
+        RecordingStubTransport recordingTransport = new RecordingStubTransport();
+        server = McpServer.builder()
+                .transport(recordingTransport)
+                .build();
+        server.start();
+
+        String initJson = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}";
+        MessageContext ctx = new MessageContext("session-1", initJson, null,
+                System.currentTimeMillis());
+        String response = recordingTransport.simulateIncomingMessage(ctx);
+
+        assertNotNull(response);
+        assertTrue("Expected protocolVersion in response, got: " + response,
+                response.contains("protocolVersion"));
+    }
+
+    @Test
+    public void testUnknownMethodReturnsMethodNotFoundError() throws Exception {
+        RecordingStubTransport recordingTransport = new RecordingStubTransport();
+        server = McpServer.builder()
+                .transport(recordingTransport)
+                .build();
+        server.start();
+
+        String json = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"no/such/method\"}";
+        MessageContext ctx = new MessageContext("session-1", json, null,
+                System.currentTimeMillis());
+        String response = recordingTransport.simulateIncomingMessage(ctx);
+
+        assertNotNull(response);
+        assertTrue("Expected error response, got: " + response,
+                response.contains("\"error\""));
+        assertTrue("Expected -32601 (METHOD_NOT_FOUND), got: " + response,
+                response.contains("-32601"));
+    }
+
+    @Test
+    public void testInvalidJsonReturnsParseError() throws Exception {
+        RecordingStubTransport recordingTransport = new RecordingStubTransport();
+        server = McpServer.builder()
+                .transport(recordingTransport)
+                .build();
+        server.start();
+
+        String badJson = "not valid json at all";
+        MessageContext ctx = new MessageContext("session-1", badJson, null,
+                System.currentTimeMillis());
+        String response = recordingTransport.simulateIncomingMessage(ctx);
+
+        assertNotNull(response);
+        assertTrue("Expected error response, got: " + response,
+                response.contains("\"error\""));
+        assertTrue("Expected -32700 (PARSE_ERROR), got: " + response,
+                response.contains("-32700"));
+    }
+
+    // --- Real SSE transport integration ---
+
+    @Test
+    public void testServerWithRealSseTransportStartsAndStops() throws Exception {
+        int port = findFreePort();
+        TransportConfig config = new TransportConfig();
+        config.setPort(port);
+        config.setHost("127.0.0.1");
+
+        server = McpServer.builder()
+                .transport(new SseTransport(config))
+                .build();
+        server.start();
+
+        assertTrue(server.isRunning());
+
+        server.stop();
+        assertFalse(server.isRunning());
+    }
+
+    // --- Helpers ---
+
+    private McpTransport stubTransport() {
+        return new RecordingStubTransport();
+    }
+
+    private static int findFreePort() throws Exception {
+        try (ServerSocket s = new ServerSocket(0)) {
+            return s.getLocalPort();
+        }
+    }
+
+    /**
+     * In-memory stub transport that records whether setMessageHandler was called
+     * and allows tests to simulate inbound messages.
+     */
+    private static final class RecordingStubTransport implements McpTransport {
+
+        private MessageHandler messageHandler;
+        private boolean running = false;
+
+        @Override
+        public void setMessageHandler(MessageHandler handler) {
+            this.messageHandler = handler;
+        }
+
+        @Override
+        public void sendMessage(String sessionId, String message) {
+            // no-op
+        }
+
+        @Override
+        public void broadcast(String message) {
+            // no-op
+        }
+
+        @Override
+        public String getType() {
+            return "stub";
+        }
+
+        @Override
+        public void start() {
+            running = true;
+        }
+
+        @Override
+        public void stop() {
+            running = false;
+        }
+
+        @Override
+        public boolean isRunning() {
+            return running;
+        }
+
+        public boolean isMessageHandlerSet() {
+            return messageHandler != null;
+        }
+
+        public String simulateIncomingMessage(MessageContext ctx) {
+            if (messageHandler == null) return null;
+            return messageHandler.onMessage(ctx);
+        }
+    }
+}
