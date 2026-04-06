@@ -1,0 +1,524 @@
+package io.micromcp.protocol;
+
+import io.micromcp.core.DefaultMcpRegistry;
+import io.micromcp.core.InvocationContext;
+import io.micromcp.core.McpRegistry;
+import io.micromcp.core.PromptArgument;
+import io.micromcp.core.PromptDefinition;
+import io.micromcp.core.PromptMessage;
+import io.micromcp.core.PromptResult;
+import io.micromcp.core.ResourceContent;
+import io.micromcp.core.ResourceDefinition;
+import io.micromcp.core.ToolDefinition;
+import io.micromcp.core.ToolResult;
+import org.junit.Before;
+import org.junit.Test;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertFalse;
+
+/**
+ * Tests for McpProtocolHandler — JSON-RPC routing and 8 built-in MCP handlers.
+ */
+public class McpProtocolHandlerTest {
+
+    private McpRegistry registry;
+    private McpProtocolHandler handler;
+
+    @Before
+    public void setUp() {
+        registry = new DefaultMcpRegistry();
+        handler = new McpProtocolHandler(registry);
+    }
+
+    // --- Routing: unknown method ---
+
+    @Test
+    public void testUnknownMethodReturnsMethodNotFoundError() {
+        JsonRpcRequest request = buildRequest(1, "unknown/method", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.METHOD_NOT_FOUND, response.getError().getCode());
+    }
+
+    @Test
+    public void testUnknownMethodResponsePreservesId() {
+        JsonRpcRequest request = buildRequest(99, "no/such/method", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertEquals(99, response.getId());
+    }
+
+    @Test
+    public void testResponseIdMatchesRequestIdForAllMethods() {
+        JsonRpcRequest request = buildRequest("req-42", "ping", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertEquals("req-42", response.getId());
+    }
+
+    // --- Custom handler registration ---
+
+    @Test
+    public void testRegisterCustomHandlerAndDispatch() {
+        handler.registerHandler("custom/hello", new MethodHandler() {
+            @Override
+            public Object handle(Map<String, Object> params) throws JsonRpcException {
+                return "hello";
+            }
+        });
+        JsonRpcRequest request = buildRequest(1, "custom/hello", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNull(response.getError());
+        assertEquals("hello", response.getResult());
+    }
+
+    @Test
+    public void testCustomHandlerThrowingJsonRpcExceptionReturnsError() {
+        handler.registerHandler("custom/fail", new MethodHandler() {
+            @Override
+            public Object handle(Map<String, Object> params) throws JsonRpcException {
+                throw new JsonRpcException(
+                        new JsonRpcError(JsonRpcError.INVALID_PARAMS, "bad param"));
+            }
+        });
+        JsonRpcRequest request = buildRequest(1, "custom/fail", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
+    }
+
+    @Test
+    public void testCustomHandlerOverridesBuiltIn() {
+        // Registering a custom handler for "ping" should override the default
+        handler.registerHandler("ping", new MethodHandler() {
+            @Override
+            public Object handle(Map<String, Object> params) throws JsonRpcException {
+                return "custom-pong";
+            }
+        });
+        JsonRpcRequest request = buildRequest(1, "ping", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNull(response.getError());
+        assertEquals("custom-pong", response.getResult());
+    }
+
+    // --- ping handler ---
+
+    @Test
+    public void testPingReturnsSuccessResponse() {
+        JsonRpcRequest request = buildRequest(1, "ping", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNull(response.getError());
+        assertNotNull(response.getResult());
+    }
+
+    // --- initialize handler ---
+
+    @Test
+    public void testInitializeReturnsProtocolVersion() {
+        JsonRpcRequest request = buildRequest(1, "initialize", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNull(response.getError());
+        assertNotNull(response.getResult());
+        Object result = response.getResult();
+        assertTrue(result instanceof Map);
+        Map<?, ?> resultMap = (Map<?, ?>) result;
+        assertTrue(resultMap.containsKey("protocolVersion"));
+        assertNotNull(resultMap.get("protocolVersion"));
+    }
+
+    @Test
+    public void testInitializeReturnsCapabilities() {
+        JsonRpcRequest request = buildRequest(1, "initialize", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        assertTrue(resultMap.containsKey("capabilities"));
+        assertNotNull(resultMap.get("capabilities"));
+    }
+
+    @Test
+    public void testInitializeReturnsServerInfo() {
+        JsonRpcRequest request = buildRequest(1, "initialize", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        assertTrue(resultMap.containsKey("serverInfo"));
+    }
+
+    // --- tools/list handler ---
+
+    @Test
+    public void testToolsListReturnsEmptyWhenNoToolsRegistered() {
+        JsonRpcRequest request = buildRequest(1, "tools/list", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNull(response.getError());
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        assertTrue(resultMap.containsKey("tools"));
+        List<?> tools = (List<?>) resultMap.get("tools");
+        assertTrue(tools.isEmpty());
+    }
+
+    @Test
+    public void testToolsListReturnsRegisteredTool() {
+        ToolDefinition tool = ToolDefinition.builder()
+                .name("calculator")
+                .description("A calculator tool")
+                .invoker((args, ctx) -> ToolResult.text("42"))
+                .build();
+        registry.registerTool(tool);
+
+        JsonRpcRequest request = buildRequest(1, "tools/list", null);
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        List<?> tools = (List<?>) resultMap.get("tools");
+        assertEquals(1, tools.size());
+        Map<?, ?> toolEntry = (Map<?, ?>) tools.get(0);
+        assertEquals("calculator", toolEntry.get("name"));
+    }
+
+    @Test
+    public void testToolsListIncludesDescriptionAndInputSchema() {
+        ToolDefinition tool = ToolDefinition.builder()
+                .name("echo")
+                .description("Echoes input back")
+                .invoker((args, ctx) -> ToolResult.text("echo"))
+                .build();
+        registry.registerTool(tool);
+
+        JsonRpcRequest request = buildRequest(1, "tools/list", null);
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        List<?> tools = (List<?>) resultMap.get("tools");
+        Map<?, ?> toolEntry = (Map<?, ?>) tools.get(0);
+        assertEquals("Echoes input back", toolEntry.get("description"));
+        assertTrue(toolEntry.containsKey("inputSchema"));
+    }
+
+    // --- tools/call handler ---
+
+    @Test
+    public void testToolsCallInvokesRegisteredTool() {
+        registry.registerTool(ToolDefinition.builder()
+                .name("greeter")
+                .description("Greets someone")
+                .invoker((args, ctx) -> ToolResult.text("Hello, World!"))
+                .build());
+
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "greeter");
+        params.put("arguments", Collections.emptyMap());
+        JsonRpcRequest request = buildRequest(1, "tools/call", params);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNull(response.getError());
+        assertNotNull(response.getResult());
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        assertTrue(resultMap.containsKey("content"));
+    }
+
+    @Test
+    public void testToolsCallPassesArgumentsToInvoker() {
+        final String[] receivedArg = {null};
+        registry.registerTool(ToolDefinition.builder()
+                .name("echo")
+                .description("Echo")
+                .invoker((args, ctx) -> {
+                    receivedArg[0] = (String) args.get("message");
+                    return ToolResult.text(receivedArg[0]);
+                })
+                .build());
+
+        Map<String, Object> arguments = new HashMap<String, Object>();
+        arguments.put("message", "hello");
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "echo");
+        params.put("arguments", arguments);
+        JsonRpcRequest request = buildRequest(1, "tools/call", params);
+
+        handler.handleRequest(request);
+
+        assertEquals("hello", receivedArg[0]);
+    }
+
+    @Test
+    public void testToolsCallWithUnknownToolNameReturnsError() {
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "non_existent_tool");
+        params.put("arguments", Collections.emptyMap());
+        JsonRpcRequest request = buildRequest(1, "tools/call", params);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNotNull(response.getError());
+    }
+
+    @Test
+    public void testToolsCallWithMissingNameParamReturnsInvalidParamsError() {
+        Map<String, Object> params = new HashMap<String, Object>();
+        // "name" key missing
+        params.put("arguments", Collections.emptyMap());
+        JsonRpcRequest request = buildRequest(1, "tools/call", params);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
+    }
+
+    @Test
+    public void testToolsCallErrorResultIsNotResponseError() {
+        // When a tool returns ToolResult.error(), it should still be a success response
+        // with isError=true in the content — NOT a JSON-RPC error response.
+        registry.registerTool(ToolDefinition.builder()
+                .name("failing_tool")
+                .description("Always fails")
+                .invoker((args, ctx) -> ToolResult.error("Something went wrong"))
+                .build());
+
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "failing_tool");
+        params.put("arguments", Collections.emptyMap());
+        JsonRpcRequest request = buildRequest(1, "tools/call", params);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNull(response.getError());
+        assertNotNull(response.getResult());
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        assertEquals(Boolean.TRUE, resultMap.get("isError"));
+    }
+
+    // --- resources/list handler ---
+
+    @Test
+    public void testResourcesListReturnsEmptyWhenNoneRegistered() {
+        JsonRpcRequest request = buildRequest(1, "resources/list", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNull(response.getError());
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        assertTrue(resultMap.containsKey("resources"));
+        List<?> resources = (List<?>) resultMap.get("resources");
+        assertTrue(resources.isEmpty());
+    }
+
+    @Test
+    public void testResourcesListReturnsRegisteredResource() {
+        registry.registerResource(ResourceDefinition.builder()
+                .uri("file:///config.json")
+                .name("App Config")
+                .reader(uri -> ResourceContent.text(uri, "{}"))
+                .build());
+
+        JsonRpcRequest request = buildRequest(1, "resources/list", null);
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        List<?> resources = (List<?>) resultMap.get("resources");
+        assertEquals(1, resources.size());
+        Map<?, ?> entry = (Map<?, ?>) resources.get(0);
+        assertEquals("file:///config.json", entry.get("uri"));
+        assertEquals("App Config", entry.get("name"));
+    }
+
+    // --- resources/read handler ---
+
+    @Test
+    public void testResourcesReadReturnsContent() {
+        registry.registerResource(ResourceDefinition.builder()
+                .uri("file:///hello.txt")
+                .name("Hello")
+                .reader(uri -> ResourceContent.text(uri, "Hello, MCP!"))
+                .build());
+
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("uri", "file:///hello.txt");
+        JsonRpcRequest request = buildRequest(1, "resources/read", params);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNull(response.getError());
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        assertTrue(resultMap.containsKey("contents"));
+    }
+
+    @Test
+    public void testResourcesReadWithUnknownUriReturnsError() {
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("uri", "file:///nonexistent.txt");
+        JsonRpcRequest request = buildRequest(1, "resources/read", params);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNotNull(response.getError());
+    }
+
+    @Test
+    public void testResourcesReadWithMissingUriParamReturnsInvalidParams() {
+        Map<String, Object> params = new HashMap<String, Object>();
+        // "uri" key missing
+        JsonRpcRequest request = buildRequest(1, "resources/read", params);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
+    }
+
+    // --- prompts/list handler ---
+
+    @Test
+    public void testPromptsListReturnsEmptyWhenNoneRegistered() {
+        JsonRpcRequest request = buildRequest(1, "prompts/list", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNull(response.getError());
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        assertTrue(resultMap.containsKey("prompts"));
+        List<?> prompts = (List<?>) resultMap.get("prompts");
+        assertTrue(prompts.isEmpty());
+    }
+
+    @Test
+    public void testPromptsListReturnsRegisteredPrompt() {
+        registry.registerPrompt(PromptDefinition.builder()
+                .name("greet")
+                .description("A greeting prompt")
+                .renderer(args -> new PromptResult(
+                        "Greet",
+                        Collections.singletonList(
+                                new PromptMessage("user",
+                                        io.micromcp.core.ContentItem.text("Hello!")))))
+                .build());
+
+        JsonRpcRequest request = buildRequest(1, "prompts/list", null);
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        List<?> prompts = (List<?>) resultMap.get("prompts");
+        assertEquals(1, prompts.size());
+        Map<?, ?> entry = (Map<?, ?>) prompts.get(0);
+        assertEquals("greet", entry.get("name"));
+    }
+
+    // --- prompts/get handler ---
+
+    @Test
+    public void testPromptsGetReturnsPromptResult() {
+        registry.registerPrompt(PromptDefinition.builder()
+                .name("greet")
+                .description("Greet someone")
+                .renderer(args -> new PromptResult(
+                        "Greet",
+                        Collections.singletonList(
+                                new PromptMessage("user",
+                                        io.micromcp.core.ContentItem.text("Hello!")))))
+                .build());
+
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "greet");
+        params.put("arguments", Collections.emptyMap());
+        JsonRpcRequest request = buildRequest(1, "prompts/get", params);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNull(response.getError());
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        assertTrue(resultMap.containsKey("messages"));
+    }
+
+    @Test
+    public void testPromptsGetWithUnknownNameReturnsError() {
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "nonexistent_prompt");
+        params.put("arguments", Collections.emptyMap());
+        JsonRpcRequest request = buildRequest(1, "prompts/get", params);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNotNull(response.getError());
+    }
+
+    @Test
+    public void testPromptsGetWithMissingNameParamReturnsInvalidParams() {
+        Map<String, Object> params = new HashMap<String, Object>();
+        // "name" key missing
+        JsonRpcRequest request = buildRequest(1, "prompts/get", params);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
+    }
+
+    // --- Internal error handling ---
+
+    @Test
+    public void testHandlerThrowingUnexpectedExceptionReturnsInternalError() {
+        handler.registerHandler("boom", new MethodHandler() {
+            @Override
+            public Object handle(Map<String, Object> params) throws JsonRpcException {
+                throw new RuntimeException("unexpected crash");
+            }
+        });
+        JsonRpcRequest request = buildRequest(1, "boom", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INTERNAL_ERROR, response.getError().getCode());
+    }
+
+    // --- Null request safeguard ---
+
+    @Test
+    public void testNullRequestReturnsInvalidRequestError() {
+        JsonRpcResponse response = handler.handleRequest(null);
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_REQUEST, response.getError().getCode());
+    }
+
+    // --- Helper ---
+
+    private JsonRpcRequest buildRequest(Object id, String method, Map<String, Object> params) {
+        JsonRpcRequest request = new JsonRpcRequest();
+        request.setId(id);
+        request.setMethod(method);
+        request.setParams(params);
+        return request;
+    }
+}
