@@ -1,0 +1,55 @@
+package io.micromcp.transport;
+
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+
+/**
+ * Tests for TransportConfig — configuration for the transport layer.
+ */
+public class TransportConfigTest {
+
+    @Test
+    public void testDefaultValues() {
+        TransportConfig config = new TransportConfig();
+
+        // Defaults: type=sse, port=8080, basePath=/mcp, host=0.0.0.0
+        assertEquals("sse", config.getType());
+        assertEquals(8080, config.getPort());
+        assertEquals("/mcp", config.getBasePath());
+        assertEquals("0.0.0.0", config.getHost());
+    }
+
+    @Test
+    public void testSetType() {
+        TransportConfig config = new TransportConfig();
+        config.setType("stdio");
+
+        assertEquals("stdio", config.getType());
+    }
+
+    @Test
+    public void testSetPort() {
+        TransportConfig config = new TransportConfig();
+        config.setPort(9090);
+
+        assertEquals(9090, config.getPort());
+    }
+
+    @Test
+    public void testSetBasePath() {
+        TransportConfig config = new TransportConfig();
+        config.setBasePath("/api/mcp");
+
+        assertEquals("/api/mcp", config.getBasePath());
+    }
+
+    @Test
+    public void testSetHost() {
+        TransportConfig config = new TransportConfig();
+        config.setHost("127.0.0.1");
+
+        assertEquals("127.0.0.1", config.getHost());
+    }
+}
