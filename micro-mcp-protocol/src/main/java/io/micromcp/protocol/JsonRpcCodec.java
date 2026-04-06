@@ -16,9 +16,11 @@ import java.util.Map;
 public class JsonRpcCodec {
 
     private final Gson gson;
+    private final Gson gsonWithNulls;
 
     public JsonRpcCodec() {
-        this.gson = new GsonBuilder().serializeNulls().create();
+        this.gson = new GsonBuilder().create();
+        this.gsonWithNulls = new GsonBuilder().serializeNulls().create();
     }
 
     /**
@@ -77,9 +79,26 @@ public class JsonRpcCodec {
 
     /**
      * Encode a {@link JsonRpcResponse} to a JSON string.
+     *
+     * <p>Per JSON-RPC 2.0 spec: result and error are mutually exclusive.
+     * Null fields are omitted, except {@code id} which is always present (may be null).
      */
     public String encodeResponse(JsonRpcResponse response) {
-        return gson.toJson(response);
+        com.google.gson.JsonObject obj = new com.google.gson.JsonObject();
+        obj.addProperty("jsonrpc", "2.0");
+        // id is always present; may be null per spec (e.g. parse error responses)
+        if (response.getId() == null) {
+            obj.add("id", com.google.gson.JsonNull.INSTANCE);
+        } else {
+            obj.add("id", gson.toJsonTree(response.getId()));
+        }
+        // result and error are mutually exclusive — omit the null one
+        if (response.getError() != null) {
+            obj.add("error", gson.toJsonTree(response.getError()));
+        } else {
+            obj.add("result", gson.toJsonTree(response.getResult()));
+        }
+        return gsonWithNulls.toJson(obj);
     }
 
     /**

@@ -1,10 +1,108 @@
 package io.micromcp.server;
 
+import io.micromcp.core.DefaultMcpRegistry;
+import io.micromcp.core.Lifecycle;
+import io.micromcp.core.McpException;
+import io.micromcp.core.McpRegistry;
+import io.micromcp.protocol.JsonRpcCodec;
+import io.micromcp.protocol.JsonRpcException;
+import io.micromcp.protocol.JsonRpcRequest;
+import io.micromcp.protocol.JsonRpcResponse;
+import io.micromcp.protocol.JsonRpcError;
+import io.micromcp.protocol.McpProtocolHandler;
+import io.micromcp.transport.McpTransport;
+import io.micromcp.transport.MessageContext;
+import io.micromcp.transport.MessageHandler;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 /**
- * Placeholder — McpServer, McpServerBuilder and entry points will be implemented here.
- * Module: micro-mcp-server
+ * Assembles and manages the micro-mcp server lifecycle.
+ *
+ * <p>On {@link #start()}: wires the message handler pipeline
+ * (transport → codec → protocol handler) and starts the transport.
+ * On {@link #stop()}: stops the transport.
  */
-public final class McpServer {
-    private McpServer() {
+public class McpServer implements Lifecycle {
+
+    private static final Logger log = LoggerFactory.getLogger(McpServer.class);
+
+    private final McpTransport transport;
+    private final McpRegistry registry;
+    private final McpProtocolHandler protocolHandler;
+    private final JsonRpcCodec codec;
+
+    McpServer(McpTransport transport, McpRegistry registry,
+              McpProtocolHandler protocolHandler, JsonRpcCodec codec) {
+        this.transport = transport;
+        this.registry = registry;
+        this.protocolHandler = protocolHandler;
+        this.codec = codec;
+    }
+
+    /**
+     * Returns a new {@link McpServerBuilder}.
+     */
+    public static McpServerBuilder builder() {
+        return new McpServerBuilder();
+    }
+
+    /**
+     * Returns the central MCP registry (tools, resources, prompts).
+     */
+    public McpRegistry getRegistry() {
+        return registry;
+    }
+
+    @Override
+    public void start() throws McpException {
+        if (isRunning()) {
+            return;
+        }
+
+        // Wire: transport → codec → protocol handler
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                return handleRawMessage(context.getRawMessage());
+            }
+        });
+
+        transport.start();
+        log.info("McpServer started (transport={})", transport.getType());
+    }
+
+    @Override
+    public void stop() {
+        if (!isRunning()) {
+            return;
+        }
+        transport.stop();
+        log.info("McpServer stopped");
+    }
+
+    @Override
+    public boolean isRunning() {
+        return transport.isRunning();
+    }
+
+    // -------------------------------------------------------------------------
+    // Internal: decode → handle → encode
+    // -------------------------------------------------------------------------
+
+    private String handleRawMessage(String rawJson) {
+        JsonRpcRequest request;
+        try {
+            request = codec.decodeRequest(rawJson);
+        } catch (JsonRpcException e) {
+            // Parse / invalid request error — id is unknown, use null
+            JsonRpcResponse errorResponse = new JsonRpcResponse();
+            errorResponse.setId(null);
+            errorResponse.setError(e.getError());
+            return codec.encodeResponse(errorResponse);
+        }
+
+        JsonRpcResponse response = protocolHandler.handleRequest(request);
+        return codec.encodeResponse(response);
     }
 }
