@@ -1,0 +1,81 @@
+package io.micromcp.adapter.rest;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Executors;
+
+/**
+ * Minimal in-process HTTP server for testing RestToolInvoker.
+ * Responds with a fixed status code and body to all requests.
+ * Captures the last request path and headers for assertion.
+ */
+@SuppressWarnings("restriction")
+public class MockHttpServer {
+
+    private final int statusCode;
+    private final String responseBody;
+    private final int port;
+    private HttpServer server;
+
+    private volatile String lastRequestPath = "";
+    private volatile Map<String, List<String>> lastRequestHeaders;
+
+    public MockHttpServer(int statusCode, String responseBody) throws IOException {
+        this.statusCode = statusCode;
+        this.responseBody = responseBody;
+        this.port = findFreePort();
+    }
+
+    public void start() throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+        server.setExecutor(Executors.newSingleThreadExecutor());
+        server.createContext("/", new HttpHandler() {
+            @Override
+            public void handle(HttpExchange exchange) throws IOException {
+                lastRequestPath = exchange.getRequestURI().toString();
+                lastRequestHeaders = exchange.getRequestHeaders();
+                byte[] bytes = responseBody.getBytes("UTF-8");
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(statusCode, bytes.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(bytes);
+                }
+            }
+        });
+        server.start();
+    }
+
+    public void stop() {
+        if (server != null) {
+            server.stop(0);
+        }
+    }
+
+    public int getPort() {
+        return port;
+    }
+
+    public String getLastRequestPath() {
+        return lastRequestPath;
+    }
+
+    public String getLastRequestHeader(String name) {
+        if (lastRequestHeaders == null) return null;
+        List<String> values = lastRequestHeaders.get(name);
+        return (values != null && !values.isEmpty()) ? values.get(0) : null;
+    }
+
+    private static int findFreePort() throws IOException {
+        try (ServerSocket s = new ServerSocket(0)) {
+            return s.getLocalPort();
+        }
+    }
+}

@@ -1,0 +1,405 @@
+package io.micromcp.protocol;
+
+import io.micromcp.core.ContentItem;
+import io.micromcp.core.InvocationContext;
+import io.micromcp.core.McpRegistry;
+import io.micromcp.core.PromptDefinition;
+import io.micromcp.core.PromptMessage;
+import io.micromcp.core.PromptResult;
+import io.micromcp.core.ResourceContent;
+import io.micromcp.core.ResourceDefinition;
+import io.micromcp.core.ResourceReadException;
+import io.micromcp.core.ToolDefinition;
+import io.micromcp.core.ToolInvocationException;
+import io.micromcp.core.ToolResult;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Core JSON-RPC router that dispatches requests to registered {@link MethodHandler} instances.
+ * Pre-registers 8 built-in MCP handlers on construction.
+ */
+public class McpProtocolHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(McpProtocolHandler.class);
+
+    /** MCP protocol version returned in initialize response. */
+    private static final String PROTOCOL_VERSION = "2024-11-05";
+
+    private final McpRegistry registry;
+    private final Map<String, MethodHandler> handlers = new ConcurrentHashMap<String, MethodHandler>();
+
+    public McpProtocolHandler(McpRegistry registry) {
+        this.registry = registry;
+        registerBuiltInHandlers();
+    }
+
+    /**
+     * Register (or override) a handler for the given JSON-RPC method name.
+     */
+    public void registerHandler(String method, MethodHandler handler) {
+        handlers.put(method, handler);
+    }
+
+    /**
+     * Handle a JSON-RPC request: route to the matching handler and return a response.
+     * Never throws — all errors are captured as JSON-RPC error responses.
+     */
+    public JsonRpcResponse handleRequest(JsonRpcRequest request) {
+        if (request == null) {
+            JsonRpcResponse response = new JsonRpcResponse();
+            response.setError(new JsonRpcError(JsonRpcError.INVALID_REQUEST, "Request is null"));
+            return response;
+        }
+
+        JsonRpcResponse response = new JsonRpcResponse();
+        response.setId(request.getId());
+
+        MethodHandler handler = handlers.get(request.getMethod());
+        if (handler == null) {
+            response.setError(new JsonRpcError(
+                    JsonRpcError.METHOD_NOT_FOUND,
+                    "Method not found: " + request.getMethod()));
+            return response;
+        }
+
+        try {
+            Object result = handler.handle(request.getParams());
+            response.setResult(result);
+        } catch (JsonRpcException e) {
+            response.setError(e.getError());
+        } catch (Exception e) {
+            log.error("Unexpected error handling method {}", request.getMethod(), e);
+            response.setError(new JsonRpcError(JsonRpcError.INTERNAL_ERROR, "Internal error: " + e.getMessage()));
+        }
+
+        return response;
+    }
+
+    // -------------------------------------------------------------------------
+    // Built-in handler registration
+    // -------------------------------------------------------------------------
+
+    private void registerBuiltInHandlers() {
+        handlers.put("ping", new PingHandler());
+        handlers.put("initialize", new InitializeHandler());
+        handlers.put("tools/list", new ToolsListHandler());
+        handlers.put("tools/call", new ToolsCallHandler());
+        handlers.put("resources/list", new ResourcesListHandler());
+        handlers.put("resources/read", new ResourcesReadHandler());
+        handlers.put("prompts/list", new PromptsListHandler());
+        handlers.put("prompts/get", new PromptsGetHandler());
+    }
+
+    // -------------------------------------------------------------------------
+    // ping
+    // -------------------------------------------------------------------------
+
+    private static final class PingHandler implements MethodHandler {
+        @Override
+        public Object handle(Map<String, Object> params) throws JsonRpcException {
+            return Collections.emptyMap();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // initialize
+    // -------------------------------------------------------------------------
+
+    private static final class InitializeHandler implements MethodHandler {
+        @Override
+        public Object handle(Map<String, Object> params) throws JsonRpcException {
+            Map<String, Object> result = new LinkedHashMap<String, Object>();
+            result.put("protocolVersion", PROTOCOL_VERSION);
+
+            Map<String, Object> capabilities = new LinkedHashMap<String, Object>();
+            capabilities.put("tools", Collections.singletonMap("listChanged", false));
+            capabilities.put("resources", Collections.singletonMap("listChanged", false));
+            capabilities.put("prompts", Collections.singletonMap("listChanged", false));
+            result.put("capabilities", capabilities);
+
+            Map<String, Object> serverInfo = new LinkedHashMap<String, Object>();
+            serverInfo.put("name", "micro-mcp");
+            serverInfo.put("version", "1.0.0");
+            result.put("serverInfo", serverInfo);
+
+            return result;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // tools/list
+    // -------------------------------------------------------------------------
+
+    private final class ToolsListHandler implements MethodHandler {
+        @Override
+        public Object handle(Map<String, Object> params) throws JsonRpcException {
+            List<ToolDefinition> toolDefs = registry.listTools();
+            List<Map<String, Object>> tools = new ArrayList<Map<String, Object>>(toolDefs.size());
+
+            for (ToolDefinition def : toolDefs) {
+                Map<String, Object> entry = new LinkedHashMap<String, Object>();
+                entry.put("name", def.getName());
+                entry.put("description", def.getDescription());
+                entry.put("inputSchema", serializeInputSchema(def));
+                tools.add(entry);
+            }
+
+            Map<String, Object> result = new HashMap<String, Object>();
+            result.put("tools", tools);
+            return result;
+        }
+
+        private Map<String, Object> serializeInputSchema(ToolDefinition def) {
+            if (def.getInputSchema() == null) {
+                Map<String, Object> schema = new LinkedHashMap<String, Object>();
+                schema.put("type", "object");
+                schema.put("properties", Collections.emptyMap());
+                return schema;
+            }
+            Map<String, Object> schema = new LinkedHashMap<String, Object>();
+            schema.put("type", def.getInputSchema().getType());
+            if (!def.getInputSchema().getProperties().isEmpty()) {
+                schema.put("properties", def.getInputSchema().getProperties());
+            }
+            if (!def.getInputSchema().getRequired().isEmpty()) {
+                schema.put("required", def.getInputSchema().getRequired());
+            }
+            return schema;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // tools/call
+    // -------------------------------------------------------------------------
+
+    private final class ToolsCallHandler implements MethodHandler {
+        @Override
+        public Object handle(Map<String, Object> params) throws JsonRpcException {
+            if (params == null || !params.containsKey("name")) {
+                throw new JsonRpcException(new JsonRpcError(
+                        JsonRpcError.INVALID_PARAMS, "Missing required param: name"));
+            }
+
+            String toolName = (String) params.get("name");
+            ToolDefinition tool = registry.getTool(toolName);
+            if (tool == null) {
+                throw new JsonRpcException(new JsonRpcError(
+                        JsonRpcError.INVALID_PARAMS, "Tool not found: " + toolName));
+            }
+
+            @SuppressWarnings("unchecked")
+            Map<String, Object> arguments = params.containsKey("arguments")
+                    ? (Map<String, Object>) params.get("arguments")
+                    : Collections.<String, Object>emptyMap();
+
+            // Extract progress token from _meta if present
+            InvocationContext ctx = buildInvocationContext(params);
+
+            ToolResult toolResult;
+            try {
+                toolResult = tool.getInvoker().invoke(arguments, ctx);
+            } catch (ToolInvocationException e) {
+                toolResult = ToolResult.error(e.getMessage());
+            }
+
+            return serializeToolResult(toolResult);
+        }
+
+        private InvocationContext buildInvocationContext(Map<String, Object> params) {
+            if (params.containsKey("_meta")) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> meta = (Map<String, Object>) params.get("_meta");
+                if (meta != null && meta.containsKey("progressToken")) {
+                    String token = String.valueOf(meta.get("progressToken"));
+                    // No transport reference here — progress notifications are wired by the server layer.
+                    // Return a context with the token but a no-op reporter; the server can replace it.
+                    return InvocationContext.withProgress(token, (progress, total) -> { });
+                }
+            }
+            return InvocationContext.empty();
+        }
+
+        private Map<String, Object> serializeToolResult(ToolResult result) {
+            List<Map<String, Object>> contentList = new ArrayList<Map<String, Object>>();
+            for (ContentItem item : result.getContent()) {
+                Map<String, Object> c = new LinkedHashMap<String, Object>();
+                c.put("type", item.getType());
+                if (item.getText() != null) {
+                    c.put("text", item.getText());
+                }
+                if (item.getMimeType() != null) {
+                    c.put("mimeType", item.getMimeType());
+                }
+                if (item.getData() != null) {
+                    c.put("data", item.getData());
+                }
+                if (item.getUri() != null) {
+                    c.put("uri", item.getUri());
+                }
+                contentList.add(c);
+            }
+
+            Map<String, Object> response = new LinkedHashMap<String, Object>();
+            response.put("content", contentList);
+            response.put("isError", result.isError());
+            return response;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // resources/list
+    // -------------------------------------------------------------------------
+
+    private final class ResourcesListHandler implements MethodHandler {
+        @Override
+        public Object handle(Map<String, Object> params) throws JsonRpcException {
+            List<ResourceDefinition> defs = registry.listResources();
+            List<Map<String, Object>> resources = new ArrayList<Map<String, Object>>(defs.size());
+
+            for (ResourceDefinition def : defs) {
+                Map<String, Object> entry = new LinkedHashMap<String, Object>();
+                entry.put("uri", def.getUri());
+                entry.put("name", def.getName());
+                if (def.getDescription() != null) {
+                    entry.put("description", def.getDescription());
+                }
+                if (def.getMimeType() != null) {
+                    entry.put("mimeType", def.getMimeType());
+                }
+                resources.add(entry);
+            }
+
+            Map<String, Object> result = new HashMap<String, Object>();
+            result.put("resources", resources);
+            return result;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // resources/read
+    // -------------------------------------------------------------------------
+
+    private final class ResourcesReadHandler implements MethodHandler {
+        @Override
+        public Object handle(Map<String, Object> params) throws JsonRpcException {
+            if (params == null || !params.containsKey("uri")) {
+                throw new JsonRpcException(new JsonRpcError(
+                        JsonRpcError.INVALID_PARAMS, "Missing required param: uri"));
+            }
+
+            String uri = (String) params.get("uri");
+            ResourceDefinition resource = registry.getResource(uri);
+            if (resource == null) {
+                throw new JsonRpcException(new JsonRpcError(
+                        JsonRpcError.INVALID_PARAMS, "Resource not found: " + uri));
+            }
+
+            ResourceContent content;
+            try {
+                content = resource.getReader().read(uri);
+            } catch (ResourceReadException e) {
+                throw new JsonRpcException(new JsonRpcError(
+                        JsonRpcError.INTERNAL_ERROR, "Failed to read resource: " + e.getMessage()));
+            }
+
+            Map<String, Object> contentEntry = new LinkedHashMap<String, Object>();
+            contentEntry.put("uri", content.getUri());
+            if (content.getMimeType() != null) {
+                contentEntry.put("mimeType", content.getMimeType());
+            }
+            if (content.getText() != null) {
+                contentEntry.put("text", content.getText());
+            }
+            if (content.getBlob() != null) {
+                contentEntry.put("blob", content.getBlob());
+            }
+
+            Map<String, Object> result = new HashMap<String, Object>();
+            result.put("contents", Collections.singletonList(contentEntry));
+            return result;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // prompts/list
+    // -------------------------------------------------------------------------
+
+    private final class PromptsListHandler implements MethodHandler {
+        @Override
+        public Object handle(Map<String, Object> params) throws JsonRpcException {
+            List<PromptDefinition> defs = registry.listPrompts();
+            List<Map<String, Object>> prompts = new ArrayList<Map<String, Object>>(defs.size());
+
+            for (PromptDefinition def : defs) {
+                Map<String, Object> entry = new LinkedHashMap<String, Object>();
+                entry.put("name", def.getName());
+                if (def.getDescription() != null) {
+                    entry.put("description", def.getDescription());
+                }
+                prompts.add(entry);
+            }
+
+            Map<String, Object> result = new HashMap<String, Object>();
+            result.put("prompts", prompts);
+            return result;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // prompts/get
+    // -------------------------------------------------------------------------
+
+    private final class PromptsGetHandler implements MethodHandler {
+        @Override
+        public Object handle(Map<String, Object> params) throws JsonRpcException {
+            if (params == null || !params.containsKey("name")) {
+                throw new JsonRpcException(new JsonRpcError(
+                        JsonRpcError.INVALID_PARAMS, "Missing required param: name"));
+            }
+
+            String name = (String) params.get("name");
+            PromptDefinition prompt = registry.getPrompt(name);
+            if (prompt == null) {
+                throw new JsonRpcException(new JsonRpcError(
+                        JsonRpcError.INVALID_PARAMS, "Prompt not found: " + name));
+            }
+
+            @SuppressWarnings("unchecked")
+            Map<String, String> arguments = params.containsKey("arguments")
+                    ? (Map<String, String>) params.get("arguments")
+                    : Collections.<String, String>emptyMap();
+
+            PromptResult promptResult = prompt.getRenderer().render(arguments);
+
+            List<Map<String, Object>> messages = new ArrayList<Map<String, Object>>();
+            for (PromptMessage msg : promptResult.getMessages()) {
+                Map<String, Object> msgEntry = new LinkedHashMap<String, Object>();
+                msgEntry.put("role", msg.getRole());
+                Map<String, Object> contentEntry = new LinkedHashMap<String, Object>();
+                ContentItem item = msg.getContent();
+                contentEntry.put("type", item.getType());
+                if (item.getText() != null) {
+                    contentEntry.put("text", item.getText());
+                }
+                msgEntry.put("content", contentEntry);
+                messages.add(msgEntry);
+            }
+
+            Map<String, Object> result = new LinkedHashMap<String, Object>();
+            if (promptResult.getDescription() != null) {
+                result.put("description", promptResult.getDescription());
+            }
+            result.put("messages", messages);
+            return result;
+        }
+    }
+}

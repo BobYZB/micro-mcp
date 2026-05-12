@@ -1,0 +1,4 @@
+// micro-mcp-transport: 传输层（V1 仅 SSE）
+dependencies {
+    implementation project(':micro-mcp-core')
+}

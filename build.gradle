@@ -1,0 +1,31 @@
+allprojects {
+    group = 'io.micromcp'
+    version = '1.0.0-SNAPSHOT'
+}
+
+subprojects {
+    apply plugin: 'java'
+
+    java {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.compilerArgs << '-Xlint:-options'
+    }
+
+    repositories {
+        mavenCentral()
+    }
+
+    dependencies {
+        implementation 'org.slf4j:slf4j-api:1.7.36'
+        testImplementation 'junit:junit:4.13.2'
+        testRuntimeOnly 'org.slf4j:slf4j-simple:1.7.36'
+    }
+
+    test {
+        useJUnit()
+    }
+}
