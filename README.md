@@ -6,7 +6,7 @@ micro-mcp 是一个 Java 框架，目标是将微服务接口以零代码方式�
 
 ## 核心约束
 
-- Java 8 兼容，纯 Java（无 Spring）
+- Java 21 兼容，纯 Java（无 Spring）
 - Gradle 多模块构建
 - 自行实现 MCP 协议（不依赖现有 MCP Java SDK）
 - SPI 插件架构，便于扩展
@@ -18,7 +18,7 @@ micro-mcp 是一个 Java 框架，目标是将微服务接口以零代码方式�
 ```
 micro-mcp/
 ├── settings.gradle
-├── build.gradle                          # 根构建：共享配置，Java 8 target
+├── build.gradle                          # 根构建：共享配置，Java 21 target
 ├── micro-mcp-core/                       # 核心领域模型、接口、注解、SPI
 ├── micro-mcp-protocol/                   # MCP 协议（JSON-RPC 2.0）实现
 ├── micro-mcp-transport-api/              # 传输层抽象（仅接口）
@@ -49,7 +49,7 @@ config ──> core
 scanner ──> core
 ```
 
-第三方依赖（均 Java 8 兼容）：
+第三方依赖（均 Java 21 兼容）：
 - `gson:2.10.1` — JSON 解析
 - `slf4j-api:1.7.36` — 日志门面
 - `Java-WebSocket:1.5.4` — WebSocket 传输

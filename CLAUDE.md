@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-micro-mcp is a Java 8 framework that registers microservice endpoints as MCP (Model Context Protocol) tools with zero code changes. It implements MCP protocol (JSON-RPC 2.0) from scratch — no dependency on existing MCP Java SDKs. Plugin architecture uses Java SPI (`ServiceLoader`).
+micro-mcp is a Java 21 framework that registers microservice endpoints as MCP (Model Context Protocol) tools with zero code changes. It implements MCP protocol (JSON-RPC 2.0) from scratch — no dependency on existing MCP Java SDKs. Plugin architecture uses Java SPI (`ServiceLoader`).
 
 ## Key Constraints
 
-- Java 8 compatible, pure Java (no Spring)
+- Java 21 compatible, pure Java (no Spring)
 - Gradle multi-module build
 - Import specific classes, never use wildcard imports
 - Use feature branches, never commit directly to main

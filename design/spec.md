@@ -6,7 +6,7 @@ micro-mcp 是一个 Java 框架，将微服务接口以零代码方式注册为 
 
 ### 1.1 核心约束
 
-- Java 8 兼容，纯 Java（无 Spring 依赖）
+- Java 21 兼容，纯 Java（无 Spring 依赖）
 - Gradle 多模块构建
 - 自行实现 MCP 协议（不依赖现有 MCP Java SDK）
 - SPI 插件架构，便于扩展

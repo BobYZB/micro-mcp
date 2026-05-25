@@ -35,7 +35,7 @@ Write **complete** test cases covering ALL scenarios:
 Requirements:
 - Tests go in the appropriate module under `src/test/java/`
 - Follow existing test conventions in the project
-- Use JUnit 4 (compatible with Java 8)
+- Use JUnit 4 (compatible with Java 21)
 - Tests must compile but are expected to FAIL at this stage (no implementation yet)
 - Run `/test-review` checklist on all test cases before presenting to user
 - Present the test cases to the user for review before committing
@@ -51,7 +51,7 @@ After user reviews and approves the test cases:
 
 Now write the production code to make the tests pass:
 - Follow the architecture in `design/plan.md`
-- Java 8 compatible, no Spring
+- Java 21 compatible, no Spring
 - No wildcard imports — import specific classes only
 - Do NOT modify any test files in this phase
 - If you discover a test is incorrect, STOP and ask the user for confirmation before making any changes
