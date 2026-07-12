@@ -47,6 +47,20 @@ public class StandaloneMcpServerTest {
         assertNotNull(server.getRegistry().getTool("users_get"));
     }
 
+    @Test
+    public void testBuildSupportsStreamableHttpTransport() throws Exception {
+        Properties properties = baseProperties();
+        properties.setProperty("transport.type", "streamable-http");
+
+        McpServer server = StandaloneMcpServer.buildFromProperties(properties);
+        server.start();
+        try {
+            assertNotNull(server);
+        } finally {
+            server.stop();
+        }
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void testBuildFromPropertiesRejectsUnsupportedTransport() throws Exception {
         Properties properties = baseProperties();

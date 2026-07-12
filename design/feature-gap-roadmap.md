@@ -36,7 +36,7 @@ The highest-risk missing path is:
 | P0-4 | Completed | Standalone runnable entry | Users can start a server from a config file using a main class or packaged artifact. |
 | P0-5 | Completed | Embedded SDK entry | Java users can create and start the server through a stable programmatic API. |
 | P0-6 | Completed | Configuration system | Runtime config can define server metadata, transport, scanning, adapters, security, and timeouts. |
-| P0-7 | Not started | Streamable HTTP transport | The server supports the current MCP HTTP transport model rather than only the legacy SSE pattern. |
+| P0-7 | Completed | Streamable HTTP transport | The server supports the current MCP HTTP transport model rather than only the legacy SSE pattern. |
 | P0-8 | Not started | Stdio transport | The server can run over standard input/output for local MCP clients. |
 | P0-9 | Not started | MCP initialization/version state machine | Protocol handling enforces initialize-before-use, negotiated protocol version, initialized notification, and server metadata. |
 | P0-10 | Not started | Security baseline | Public transports have opt-in controls for bind address, origin validation, bearer auth, and safe defaults. |

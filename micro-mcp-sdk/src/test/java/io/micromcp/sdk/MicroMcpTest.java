@@ -58,6 +58,15 @@ public class MicroMcpTest {
         server.stop();
     }
 
+    @Test
+    public void testBuildWithStreamableHttpTransport() {
+        McpServer server = MicroMcp.builder()
+                .streamableHttpTransport("127.0.0.1", 0)
+                .build();
+
+        assertNotNull(server);
+    }
+
     private static final class StubTransport implements McpTransport {
         private boolean running;
 

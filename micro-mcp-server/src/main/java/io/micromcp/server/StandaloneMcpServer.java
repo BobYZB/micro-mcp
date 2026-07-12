@@ -5,6 +5,7 @@ import io.micromcp.config.McpConfigLoader;
 import io.micromcp.config.McpServerConfig;
 import io.micromcp.transport.TransportConfig;
 import io.micromcp.transport.sse.SseTransport;
+import io.micromcp.transport.streamablehttp.StreamableHttpTransport;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -54,7 +55,8 @@ public final class StandaloneMcpServer {
         transportConfig.setPort(config.getTransport().getPort());
         transportConfig.setBasePath(config.getTransport().getBasePath());
 
-        if (!"sse".equalsIgnoreCase(transportConfig.getType())) {
+        if (!"sse".equalsIgnoreCase(transportConfig.getType())
+                && !"streamable-http".equalsIgnoreCase(transportConfig.getType())) {
             throw new IllegalArgumentException("Unsupported standalone transport: " + transportConfig.getType());
         }
 
@@ -67,7 +69,7 @@ public final class StandaloneMcpServer {
         McpServerBuilder builder = McpServer.builder()
                 .serverName(config.getServer().getName())
                 .serverVersion(config.getServer().getVersion())
-                .transport(new SseTransport(transportConfig))
+                .transport(createTransport(transportConfig))
                 .restAdapter(adapterConfig);
 
         for (String scanPackage : config.getRest().getScanPackages()) {
@@ -84,5 +86,12 @@ public final class StandaloneMcpServer {
         }
 
         return builder.build();
+    }
+
+    private static io.micromcp.transport.McpTransport createTransport(TransportConfig config) {
+        if ("streamable-http".equalsIgnoreCase(config.getType())) {
+            return new StreamableHttpTransport(config);
+        }
+        return new SseTransport(config);
     }
 }

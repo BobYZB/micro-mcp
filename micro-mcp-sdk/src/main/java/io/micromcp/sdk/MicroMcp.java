@@ -7,6 +7,7 @@ import io.micromcp.server.McpServerBuilder;
 import io.micromcp.transport.McpTransport;
 import io.micromcp.transport.TransportConfig;
 import io.micromcp.transport.sse.SseTransport;
+import io.micromcp.transport.streamablehttp.StreamableHttpTransport;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -69,6 +70,25 @@ public final class MicroMcp {
             config.setPort(port);
             config.setBasePath(basePath);
             this.transport = new SseTransport(config);
+            return this;
+        }
+
+        public Builder streamableHttpTransport(String host, int port) {
+            TransportConfig config = new TransportConfig();
+            config.setType("streamable-http");
+            config.setHost(host);
+            config.setPort(port);
+            this.transport = new StreamableHttpTransport(config);
+            return this;
+        }
+
+        public Builder streamableHttpTransport(String host, int port, String basePath) {
+            TransportConfig config = new TransportConfig();
+            config.setType("streamable-http");
+            config.setHost(host);
+            config.setPort(port);
+            config.setBasePath(basePath);
+            this.transport = new StreamableHttpTransport(config);
             return this;
         }
 
