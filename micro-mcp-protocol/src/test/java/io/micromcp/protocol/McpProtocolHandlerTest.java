@@ -37,6 +37,7 @@ public class McpProtocolHandlerTest {
     public void setUp() {
         registry = new DefaultMcpRegistry();
         handler = new McpProtocolHandler(registry);
+        initialize(handler);
     }
 
     // --- Routing: unknown method ---
@@ -169,6 +170,62 @@ public class McpProtocolHandlerTest {
 
         Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
         assertTrue(resultMap.containsKey("serverInfo"));
+    }
+
+    @Test
+    public void testInitializeNegotiatesKnownProtocolVersion() {
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("protocolVersion", "2024-11-05");
+        JsonRpcRequest request = buildRequest(1, "initialize", params);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        assertEquals("2024-11-05", resultMap.get("protocolVersion"));
+    }
+
+    @Test
+    public void testInitializeReturnsConfiguredServerInfo() {
+        McpProtocolHandler configured = new McpProtocolHandler(registry, "custom-server", "9.9.9");
+
+        JsonRpcResponse response = configured.handleRequest(buildRequest(1, "initialize", null));
+
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        Map<?, ?> serverInfo = (Map<?, ?>) resultMap.get("serverInfo");
+        assertEquals("custom-server", serverInfo.get("name"));
+        assertEquals("9.9.9", serverInfo.get("version"));
+    }
+
+    @Test
+    public void testToolsListBeforeInitializeReturnsInvalidRequest() {
+        McpProtocolHandler fresh = new McpProtocolHandler(registry);
+
+        JsonRpcResponse response = fresh.handleRequest(buildRequest(1, "tools/list", null));
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_REQUEST, response.getError().getCode());
+    }
+
+    @Test
+    public void testToolsListBeforeInitializedNotificationReturnsInvalidRequest() {
+        McpProtocolHandler fresh = new McpProtocolHandler(registry);
+        fresh.handleRequest(buildRequest(1, "initialize", null));
+
+        JsonRpcResponse response = fresh.handleRequest(buildRequest(2, "tools/list", null));
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_REQUEST, response.getError().getCode());
+    }
+
+    @Test
+    public void testInitializedNotificationEnablesOperationalMethods() {
+        McpProtocolHandler fresh = new McpProtocolHandler(registry);
+        fresh.handleRequest(buildRequest(1, "initialize", null));
+        fresh.handleRequest(buildRequest(null, "notifications/initialized", null));
+
+        JsonRpcResponse response = fresh.handleRequest(buildRequest(2, "tools/list", null));
+
+        assertNull(response.getError());
     }
 
     // --- tools/list handler ---
@@ -520,5 +577,10 @@ public class McpProtocolHandlerTest {
         request.setMethod(method);
         request.setParams(params);
         return request;
+    }
+
+    private void initialize(McpProtocolHandler handler) {
+        handler.handleRequest(buildRequest(1, "initialize", null));
+        handler.handleRequest(buildRequest(null, "notifications/initialized", null));
     }
 }

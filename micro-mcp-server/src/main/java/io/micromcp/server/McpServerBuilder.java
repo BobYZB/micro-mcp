@@ -106,7 +106,8 @@ public class McpServerBuilder {
         McpRegistry effectiveRegistry = registry != null ? registry : new DefaultMcpRegistry();
         List<ProtocolAdapter> adapters = new ArrayList<ProtocolAdapter>();
         registerDiscoveredTools(effectiveRegistry, adapters);
-        McpProtocolHandler protocolHandler = new McpProtocolHandler(effectiveRegistry);
+        McpProtocolHandler protocolHandler = new McpProtocolHandler(
+                effectiveRegistry, serverName, serverVersion);
         JsonRpcCodec codec = new JsonRpcCodec();
 
         return new McpServer(transport, effectiveRegistry, protocolHandler, codec, adapters);

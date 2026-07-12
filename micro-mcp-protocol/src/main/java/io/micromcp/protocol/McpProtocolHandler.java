@@ -31,14 +31,24 @@ public class McpProtocolHandler {
 
     private static final Logger log = LoggerFactory.getLogger(McpProtocolHandler.class);
 
-    /** MCP protocol version returned in initialize response. */
-    private static final String PROTOCOL_VERSION = "2024-11-05";
+    /** Latest MCP protocol version supported by this server. */
+    public static final String LATEST_PROTOCOL_VERSION = "2025-11-25";
 
     private final McpRegistry registry;
     private final Map<String, MethodHandler> handlers = new ConcurrentHashMap<String, MethodHandler>();
+    private final String serverName;
+    private final String serverVersion;
+    private volatile LifecycleState lifecycleState = LifecycleState.NEW;
+    private volatile String negotiatedProtocolVersion = LATEST_PROTOCOL_VERSION;
 
     public McpProtocolHandler(McpRegistry registry) {
+        this(registry, "micro-mcp", "1.0.0");
+    }
+
+    public McpProtocolHandler(McpRegistry registry, String serverName, String serverVersion) {
         this.registry = registry;
+        this.serverName = serverName;
+        this.serverVersion = serverVersion;
         registerBuiltInHandlers();
     }
 
@@ -62,6 +72,13 @@ public class McpProtocolHandler {
 
         JsonRpcResponse response = new JsonRpcResponse();
         response.setId(request.getId());
+
+        if (!isAllowedBeforeReady(request.getMethod())) {
+            response.setError(new JsonRpcError(
+                    JsonRpcError.INVALID_REQUEST,
+                    "Server not initialized; call initialize and notifications/initialized first"));
+            return response;
+        }
 
         MethodHandler handler = handlers.get(request.getMethod());
         if (handler == null) {
@@ -91,12 +108,28 @@ public class McpProtocolHandler {
     private void registerBuiltInHandlers() {
         handlers.put("ping", new PingHandler());
         handlers.put("initialize", new InitializeHandler());
+        handlers.put("notifications/initialized", new InitializedNotificationHandler());
         handlers.put("tools/list", new ToolsListHandler());
         handlers.put("tools/call", new ToolsCallHandler());
         handlers.put("resources/list", new ResourcesListHandler());
         handlers.put("resources/read", new ResourcesReadHandler());
         handlers.put("prompts/list", new PromptsListHandler());
         handlers.put("prompts/get", new PromptsGetHandler());
+    }
+
+    private boolean isAllowedBeforeReady(String method) {
+        if (lifecycleState == LifecycleState.READY) {
+            return true;
+        }
+        return "initialize".equals(method)
+                || "notifications/initialized".equals(method)
+                || "ping".equals(method);
+    }
+
+    private enum LifecycleState {
+        NEW,
+        INITIALIZED,
+        READY
     }
 
     // -------------------------------------------------------------------------
@@ -114,11 +147,14 @@ public class McpProtocolHandler {
     // initialize
     // -------------------------------------------------------------------------
 
-    private static final class InitializeHandler implements MethodHandler {
+    private final class InitializeHandler implements MethodHandler {
         @Override
         public Object handle(Map<String, Object> params) throws JsonRpcException {
+            negotiatedProtocolVersion = negotiateProtocolVersion(params);
+            lifecycleState = LifecycleState.INITIALIZED;
+
             Map<String, Object> result = new LinkedHashMap<String, Object>();
-            result.put("protocolVersion", PROTOCOL_VERSION);
+            result.put("protocolVersion", negotiatedProtocolVersion);
 
             Map<String, Object> capabilities = new LinkedHashMap<String, Object>();
             capabilities.put("tools", Collections.singletonMap("listChanged", false));
@@ -127,11 +163,36 @@ public class McpProtocolHandler {
             result.put("capabilities", capabilities);
 
             Map<String, Object> serverInfo = new LinkedHashMap<String, Object>();
-            serverInfo.put("name", "micro-mcp");
-            serverInfo.put("version", "1.0.0");
+            serverInfo.put("name", serverName);
+            serverInfo.put("version", serverVersion);
             result.put("serverInfo", serverInfo);
 
             return result;
+        }
+
+        private String negotiateProtocolVersion(Map<String, Object> params) {
+            if (params != null && params.get("protocolVersion") != null) {
+                String requested = String.valueOf(params.get("protocolVersion"));
+                if ("2025-11-25".equals(requested)
+                        || "2025-06-18".equals(requested)
+                        || "2024-11-05".equals(requested)) {
+                    return requested;
+                }
+            }
+            return LATEST_PROTOCOL_VERSION;
+        }
+    }
+
+    private final class InitializedNotificationHandler implements MethodHandler {
+        @Override
+        public Object handle(Map<String, Object> params) throws JsonRpcException {
+            if (lifecycleState == LifecycleState.NEW) {
+                throw new JsonRpcException(new JsonRpcError(
+                        JsonRpcError.INVALID_REQUEST,
+                        "Received initialized notification before initialize"));
+            }
+            lifecycleState = LifecycleState.READY;
+            return Collections.emptyMap();
         }
     }
 

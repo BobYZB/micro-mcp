@@ -252,6 +252,7 @@ public class McpServerTest {
                 .transport(recordingTransport)
                 .build();
         server.start();
+        initialize(recordingTransport);
 
         String json = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"no/such/method\"}";
         MessageContext ctx = new MessageContext("session-1", json, null,
@@ -315,6 +316,15 @@ public class McpServerTest {
         try (ServerSocket s = new ServerSocket(0)) {
             return s.getLocalPort();
         }
+    }
+
+    private void initialize(RecordingStubTransport transport) {
+        transport.simulateIncomingMessage(new MessageContext("session-1",
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}",
+                null, System.currentTimeMillis()));
+        transport.simulateIncomingMessage(new MessageContext("session-1",
+                "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+                null, System.currentTimeMillis()));
     }
 
     /**
