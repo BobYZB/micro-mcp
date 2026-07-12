@@ -32,7 +32,7 @@ The highest-risk missing path is:
 | --- | --- | --- | --- |
 | P0-1 | Completed | End-to-end scan/discover/convert/register/start pipeline | A server can scan packages, discover supported MCP elements, register them, and serve them without manual registry wiring. |
 | P0-2 | Completed | Real REST annotation discovery | Discovery supports class and method paths, HTTP methods, parameter locations, request bodies, ignore rules, naming, and basic conflict behavior. |
-| P0-3 | Not started | OpenAPI/Swagger discovery | A spec document can be converted into MCP tool definitions backed by REST invokers. |
+| P0-3 | Completed | OpenAPI/Swagger discovery | A spec document can be converted into MCP tool definitions backed by REST invokers. |
 | P0-4 | Not started | Standalone runnable entry | Users can start a server from a config file using a main class or packaged artifact. |
 | P0-5 | Not started | Embedded SDK entry | Java users can create and start the server through a stable programmatic API. |
 | P0-6 | Not started | Configuration system | Runtime config can define server metadata, transport, scanning, adapters, security, and timeouts. |

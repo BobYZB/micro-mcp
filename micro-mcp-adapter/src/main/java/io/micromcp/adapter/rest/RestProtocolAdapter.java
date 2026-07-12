@@ -16,11 +16,13 @@ public class RestProtocolAdapter implements ProtocolAdapter {
 
     private final AdapterConfig config;
     private final AnnotationDiscoveryStrategy discoveryStrategy;
+    private final OpenApiDiscoveryStrategy openApiDiscoveryStrategy;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     public RestProtocolAdapter(AdapterConfig config) {
         this.config = config;
         this.discoveryStrategy = new AnnotationDiscoveryStrategy();
+        this.openApiDiscoveryStrategy = new OpenApiDiscoveryStrategy();
     }
 
     @Override
@@ -31,6 +33,10 @@ public class RestProtocolAdapter implements ProtocolAdapter {
     @Override
     public List<ToolDefinition> discoverTools(List<Class<?>> classes) {
         return discoveryStrategy.discover(classes, config);
+    }
+
+    public List<ToolDefinition> discoverOpenApiTools(String specJson) {
+        return openApiDiscoveryStrategy.discover(specJson, config);
     }
 
     @Override

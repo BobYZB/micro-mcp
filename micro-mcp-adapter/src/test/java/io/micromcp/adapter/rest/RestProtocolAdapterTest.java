@@ -96,4 +96,17 @@ public class RestProtocolAdapterTest {
 
         assertTrue(tools.isEmpty());
     }
+
+    @Test
+    public void testDiscoverOpenApiTools() {
+        AdapterConfig config = new AdapterConfig();
+        config.setBaseUrl("http://localhost:8080");
+        RestProtocolAdapter adapter = new RestProtocolAdapter(config);
+        String spec = "{\"openapi\":\"3.0.3\",\"paths\":{\"/health\":{\"get\":{\"operationId\":\"healthCheck\"}}}}";
+
+        List<ToolDefinition> tools = adapter.discoverOpenApiTools(spec);
+
+        assertEquals(1, tools.size());
+        assertEquals("healthCheck", tools.get(0).getName());
+    }
 }

@@ -1,4 +1,5 @@
 // micro-mcp-adapter: REST 适配器（注解发现 + HTTP 调用）
 dependencies {
     implementation project(':micro-mcp-core')
+    implementation 'com.google.code.gson:gson:2.10.1'
 }
