@@ -14,11 +14,12 @@ public class TransportConfigTest {
     public void testDefaultValues() {
         TransportConfig config = new TransportConfig();
 
-        // Defaults: type=sse, port=8080, basePath=/mcp, host=0.0.0.0
+        // Defaults bind to localhost for safe local development.
         assertEquals("sse", config.getType());
         assertEquals(8080, config.getPort());
         assertEquals("/mcp", config.getBasePath());
-        assertEquals("0.0.0.0", config.getHost());
+        assertEquals("127.0.0.1", config.getHost());
+        assertNotNull(config.getSecurity());
     }
 
     @Test

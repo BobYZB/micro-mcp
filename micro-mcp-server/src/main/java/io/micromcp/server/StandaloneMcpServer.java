@@ -3,6 +3,7 @@ package io.micromcp.server;
 import io.micromcp.adapter.AdapterConfig;
 import io.micromcp.config.McpConfigLoader;
 import io.micromcp.config.McpServerConfig;
+import io.micromcp.transport.SecurityConfig;
 import io.micromcp.transport.TransportConfig;
 import io.micromcp.transport.sse.SseTransport;
 import io.micromcp.transport.stdio.StdioTransport;
@@ -55,6 +56,11 @@ public final class StandaloneMcpServer {
         transportConfig.setHost(config.getTransport().getHost());
         transportConfig.setPort(config.getTransport().getPort());
         transportConfig.setBasePath(config.getTransport().getBasePath());
+        SecurityConfig securityConfig = new SecurityConfig();
+        securityConfig.setEnabled(config.getSecurity().isEnabled());
+        securityConfig.setBearerToken(config.getSecurity().getBearerToken());
+        securityConfig.setAllowedOrigins(config.getSecurity().getAllowedOrigins());
+        transportConfig.setSecurity(securityConfig);
 
         if (!"sse".equalsIgnoreCase(transportConfig.getType())
                 && !"streamable-http".equalsIgnoreCase(transportConfig.getType())

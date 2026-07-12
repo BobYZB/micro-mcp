@@ -5,6 +5,7 @@ import io.micromcp.core.McpException;
 import io.micromcp.server.McpServer;
 import io.micromcp.server.McpServerBuilder;
 import io.micromcp.transport.McpTransport;
+import io.micromcp.transport.SecurityConfig;
 import io.micromcp.transport.TransportConfig;
 import io.micromcp.transport.sse.SseTransport;
 import io.micromcp.transport.stdio.StdioTransport;
@@ -31,6 +32,8 @@ public final class MicroMcp {
         private String serverName = "micro-mcp";
         private String serverVersion = "1.0.0";
         private McpTransport transport;
+        private TransportConfig managedTransportConfig;
+        private final SecurityConfig securityConfig = new SecurityConfig();
         private final AdapterConfig restConfig = new AdapterConfig();
         private boolean restConfigured = false;
         private final List<String> scanPackages = new ArrayList<String>();
@@ -54,6 +57,7 @@ public final class MicroMcp {
                 throw new IllegalArgumentException("transport cannot be null");
             }
             this.transport = transport;
+            this.managedTransportConfig = null;
             return this;
         }
 
@@ -62,6 +66,8 @@ public final class MicroMcp {
             config.setType("sse");
             config.setHost(host);
             config.setPort(port);
+            applySecurity(config);
+            this.managedTransportConfig = config;
             this.transport = new SseTransport(config);
             return this;
         }
@@ -72,6 +78,8 @@ public final class MicroMcp {
             config.setHost(host);
             config.setPort(port);
             config.setBasePath(basePath);
+            applySecurity(config);
+            this.managedTransportConfig = config;
             this.transport = new SseTransport(config);
             return this;
         }
@@ -81,6 +89,8 @@ public final class MicroMcp {
             config.setType("streamable-http");
             config.setHost(host);
             config.setPort(port);
+            applySecurity(config);
+            this.managedTransportConfig = config;
             this.transport = new StreamableHttpTransport(config);
             return this;
         }
@@ -91,17 +101,39 @@ public final class MicroMcp {
             config.setHost(host);
             config.setPort(port);
             config.setBasePath(basePath);
+            applySecurity(config);
+            this.managedTransportConfig = config;
             this.transport = new StreamableHttpTransport(config);
             return this;
         }
 
         public Builder stdioTransport() {
             this.transport = new StdioTransport();
+            this.managedTransportConfig = null;
             return this;
         }
 
         public Builder stdioTransport(InputStream input, OutputStream output) {
             this.transport = new StdioTransport(input, output);
+            this.managedTransportConfig = null;
+            return this;
+        }
+
+        public Builder bearerAuth(String token) {
+            this.securityConfig.setEnabled(true);
+            this.securityConfig.setBearerToken(token);
+            if (managedTransportConfig != null) {
+                applySecurity(managedTransportConfig);
+            }
+            return this;
+        }
+
+        public Builder allowedOrigins(List<String> origins) {
+            this.securityConfig.setEnabled(true);
+            this.securityConfig.setAllowedOrigins(origins);
+            if (managedTransportConfig != null) {
+                applySecurity(managedTransportConfig);
+            }
             return this;
         }
 
@@ -154,6 +186,10 @@ public final class MicroMcp {
             }
 
             return builder.build();
+        }
+
+        private void applySecurity(TransportConfig config) {
+            config.setSecurity(securityConfig);
         }
 
         public McpServer start() throws McpException {

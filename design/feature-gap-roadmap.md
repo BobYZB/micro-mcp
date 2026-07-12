@@ -39,7 +39,7 @@ The highest-risk missing path is:
 | P0-7 | Completed | Streamable HTTP transport | The server supports the current MCP HTTP transport model rather than only the legacy SSE pattern. |
 | P0-8 | Completed | Stdio transport | The server can run over standard input/output for local MCP clients. |
 | P0-9 | Completed | MCP initialization/version state machine | Protocol handling enforces initialize-before-use, negotiated protocol version, initialized notification, and server metadata. |
-| P0-10 | Not started | Security baseline | Public transports have opt-in controls for bind address, origin validation, bearer auth, and safe defaults. |
+| P0-10 | Completed | Security baseline | Public transports have opt-in controls for bind address, origin validation, bearer auth, and safe defaults. |
 
 ## P1 Backlog
 

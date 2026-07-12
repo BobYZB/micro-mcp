@@ -48,8 +48,19 @@ public class StdioTransportTest {
         inputWriter.flush();
 
         assertTrue(handled.await(2, TimeUnit.SECONDS));
-        assertTrue(new String(output.toByteArray(), StandardCharsets.UTF_8).contains("\"result\""));
+        assertTrue(awaitOutput(output, "\"result\""));
         transport.stop();
         assertFalse(transport.isRunning());
+    }
+
+    private boolean awaitOutput(ByteArrayOutputStream output, String expected) throws Exception {
+        long deadline = System.currentTimeMillis() + 2000;
+        while (System.currentTimeMillis() < deadline) {
+            if (new String(output.toByteArray(), StandardCharsets.UTF_8).contains(expected)) {
+                return true;
+            }
+            Thread.sleep(10);
+        }
+        return false;
     }
 }

@@ -8,6 +8,7 @@ import io.micromcp.transport.McpTransport;
 import io.micromcp.transport.MessageContext;
 import io.micromcp.transport.MessageHandler;
 import io.micromcp.transport.TransportConfig;
+import io.micromcp.transport.http.HttpSecurity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -161,6 +162,9 @@ public class SseTransport implements McpTransport {
     private final class SseHandler implements HttpHandler {
         @Override
         public void handle(HttpExchange exchange) throws IOException {
+            if (HttpSecurity.handleOptions(exchange, config) || !HttpSecurity.authorize(exchange, config)) {
+                return;
+            }
             if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
                 exchange.sendResponseHeaders(405, -1);
                 return;
@@ -171,7 +175,6 @@ public class SseTransport implements McpTransport {
             exchange.getResponseHeaders().set("Content-Type", "text/event-stream; charset=UTF-8");
             exchange.getResponseHeaders().set("Cache-Control", "no-cache");
             exchange.getResponseHeaders().set("Connection", "keep-alive");
-            exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
             exchange.sendResponseHeaders(200, 0); // 0 = chunked / streaming
 
             PrintWriter writer = new PrintWriter(exchange.getResponseBody(), true);
@@ -216,6 +219,9 @@ public class SseTransport implements McpTransport {
     private final class MessagesHandler implements HttpHandler {
         @Override
         public void handle(HttpExchange exchange) throws IOException {
+            if (HttpSecurity.handleOptions(exchange, config) || !HttpSecurity.authorize(exchange, config)) {
+                return;
+            }
             if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
                 exchange.sendResponseHeaders(405, -1);
                 return;

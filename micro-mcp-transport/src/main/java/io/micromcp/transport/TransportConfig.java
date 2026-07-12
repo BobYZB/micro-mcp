@@ -8,7 +8,8 @@ public class TransportConfig {
     private String type = "sse";
     private int port = 8080;
     private String basePath = "/mcp";
-    private String host = "0.0.0.0";
+    private String host = "127.0.0.1";
+    private SecurityConfig security = new SecurityConfig();
 
     public String getType() {
         return type;
@@ -40,5 +41,13 @@ public class TransportConfig {
 
     public void setHost(String host) {
         this.host = host;
+    }
+
+    public SecurityConfig getSecurity() {
+        return security;
+    }
+
+    public void setSecurity(SecurityConfig security) {
+        this.security = security != null ? security : new SecurityConfig();
     }
 }

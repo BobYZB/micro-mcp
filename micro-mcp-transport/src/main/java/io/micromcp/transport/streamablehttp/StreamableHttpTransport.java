@@ -8,6 +8,7 @@ import io.micromcp.transport.McpTransport;
 import io.micromcp.transport.MessageContext;
 import io.micromcp.transport.MessageHandler;
 import io.micromcp.transport.TransportConfig;
+import io.micromcp.transport.http.HttpSecurity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -116,6 +117,9 @@ public class StreamableHttpTransport implements McpTransport {
     private final class StreamableHandler implements HttpHandler {
         @Override
         public void handle(HttpExchange exchange) throws IOException {
+            if (HttpSecurity.handleOptions(exchange, config) || !HttpSecurity.authorize(exchange, config)) {
+                return;
+            }
             if ("POST".equalsIgnoreCase(exchange.getRequestMethod())) {
                 handlePost(exchange);
                 return;
