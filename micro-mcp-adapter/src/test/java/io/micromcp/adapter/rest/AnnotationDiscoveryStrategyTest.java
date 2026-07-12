@@ -11,6 +11,10 @@ import org.junit.Test;
 
 import java.util.Collections;
 import java.util.List;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -58,6 +62,66 @@ public class AnnotationDiscoveryStrategyTest {
 
     static class PlainClass {
         public Object doSomething() {
+            return null;
+        }
+    }
+
+    @McpExpose
+    @Path("/api/users")
+    static class JaxRsStyleController {
+
+        @GET
+        @Path("/{id}")
+        @McpTool(name = "users_get", description = "Get user")
+        public Object getUser(
+                @PathParam("id") @McpParam(name = "id") String id,
+                @QueryParam("verbose") @McpParam(name = "verbose", required = false) boolean verbose,
+                @HeaderParam("X-Trace-Id") @McpParam(name = "traceId", required = false) String traceId,
+                @CookieParam("sid") @McpParam(name = "sessionId", required = false) String sessionId) {
+            return null;
+        }
+
+        @POST
+        @Path("/")
+        @McpTool(name = "users_create", description = "Create user")
+        public Object createUser(@RequestBody Object body) {
+            return null;
+        }
+    }
+
+    @McpExpose
+    @RequestMapping(path = "/api/orders")
+    static class SpringStyleController {
+
+        @RequestMapping(path = "/{id}", method = RequestMethod.PUT)
+        @McpTool(name = "orders_update", description = "Update order")
+        public Object updateOrder(
+                @PathVariable("id") @McpParam(name = "id") String id,
+                @RequestParam(value = "status", required = false, defaultValue = "new")
+                @McpParam(name = "status", required = false) String status) {
+            return null;
+        }
+    }
+
+    @McpToolSource(namespace = "billing")
+    static class NamespacedToolSource {
+
+        @McpTool(name = "invoices_list", description = "List invoices")
+        public Object listInvoices() {
+            return null;
+        }
+    }
+
+    @McpToolSource
+    static class DuplicateToolSource {
+
+        @McpTool(name = "duplicate_tool", description = "First")
+        public Object first() {
+            return null;
+        }
+
+        @McpTool(name = "duplicate_tool", description = "Second")
+        public Object second() {
             return null;
         }
     }
@@ -197,5 +261,178 @@ public class AnnotationDiscoveryStrategyTest {
 
         // UserController: 2 tools (@McpIgnore excludes 1), OrderService: 1 tool
         assertTrue("Expected at least 3 tools", tools.size() >= 3);
+    }
+
+    @Test
+    public void testJaxRsStyleAnnotationsResolveEndpointDescriptor() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(JaxRsStyleController.class), config);
+
+        RestEndpointDescriptor descriptor = descriptor(findTool(tools, "users_get"));
+        assertEquals("GET", descriptor.getHttpMethod());
+        assertEquals("/api/users/{id}", descriptor.getPath());
+        assertEquals(ParameterLocation.PATH, parameter(descriptor, "id").getLocation());
+        assertEquals(ParameterLocation.QUERY, parameter(descriptor, "verbose").getLocation());
+        assertEquals(ParameterLocation.HEADER, parameter(descriptor, "traceId").getLocation());
+        assertEquals(ParameterLocation.COOKIE, parameter(descriptor, "sessionId").getLocation());
+    }
+
+    @Test
+    public void testRequestBodyAnnotationCreatesRequestBodyDescriptor() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(JaxRsStyleController.class), config);
+
+        RestEndpointDescriptor descriptor = descriptor(findTool(tools, "users_create"));
+        assertEquals("POST", descriptor.getHttpMethod());
+        assertEquals("/api/users", descriptor.getPath());
+        assertNotNull(descriptor.getRequestBody());
+        assertTrue(descriptor.getRequestBody().isRequired());
+    }
+
+    @Test
+    public void testSpringRequestMappingResolvesMethodPathAndDefaults() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(SpringStyleController.class), config);
+
+        RestEndpointDescriptor descriptor = descriptor(findTool(tools, "orders_update"));
+        assertEquals("PUT", descriptor.getHttpMethod());
+        assertEquals("/api/orders/{id}", descriptor.getPath());
+        assertEquals(ParameterLocation.PATH, parameter(descriptor, "id").getLocation());
+        assertEquals(ParameterLocation.QUERY, parameter(descriptor, "status").getLocation());
+        assertEquals("new", parameter(descriptor, "status").getDefaultValue());
+    }
+
+    @Test
+    public void testToolSourceNamespacePrefixesToolNames() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(NamespacedToolSource.class), config);
+
+        assertNotNull(findTool(tools, "billing_invoices_list"));
+    }
+
+    @Test
+    public void testDuplicateToolNamesAreSkippedAfterFirst() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(DuplicateToolSource.class), config);
+
+        assertEquals(1, tools.size());
+        assertEquals("duplicate_tool", tools.get(0).getName());
+    }
+
+    private ToolDefinition findTool(List<ToolDefinition> tools, String name) {
+        for (ToolDefinition tool : tools) {
+            if (name.equals(tool.getName())) {
+                return tool;
+            }
+        }
+        throw new AssertionError("Tool not found: " + name);
+    }
+
+    private RestEndpointDescriptor descriptor(ToolDefinition tool) {
+        return ((RestToolInvoker) tool.getInvoker()).getDescriptor();
+    }
+
+    private RestParameter parameter(RestEndpointDescriptor descriptor, String name) {
+        for (RestParameter parameter : descriptor.getParameters()) {
+            if (name.equals(parameter.getName())) {
+                return parameter;
+            }
+        }
+        throw new AssertionError("Parameter not found: " + name);
+    }
+
+    @Target({ElementType.TYPE, ElementType.METHOD})
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface Path {
+        String value();
+    }
+
+    @Target(ElementType.METHOD)
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface GET {
+    }
+
+    @Target(ElementType.METHOD)
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface POST {
+    }
+
+    @Target(ElementType.PARAMETER)
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface PathParam {
+        String value();
+    }
+
+    @Target(ElementType.PARAMETER)
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface QueryParam {
+        String value();
+    }
+
+    @Target(ElementType.PARAMETER)
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface HeaderParam {
+        String value();
+    }
+
+    @Target(ElementType.PARAMETER)
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface CookieParam {
+        String value();
+    }
+
+    @Target(ElementType.PARAMETER)
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface RequestBody {
+        boolean required() default true;
+    }
+
+    @Target({ElementType.TYPE, ElementType.METHOD})
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface RequestMapping {
+        String[] path() default {};
+
+        String[] value() default {};
+
+        RequestMethod[] method() default {};
+    }
+
+    enum RequestMethod {
+        GET, POST, PUT, PATCH, DELETE
+    }
+
+    @Target(ElementType.PARAMETER)
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface PathVariable {
+        String value() default "";
+
+        String name() default "";
+    }
+
+    @Target(ElementType.PARAMETER)
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface RequestParam {
+        String value() default "";
+
+        String name() default "";
+
+        boolean required() default true;
+
+        String defaultValue() default "";
     }
 }

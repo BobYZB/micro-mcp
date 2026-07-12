@@ -32,6 +32,10 @@ public class RestToolInvoker implements ToolInvoker {
                 config.getDefaultHeaders());
     }
 
+    public RestEndpointDescriptor getDescriptor() {
+        return descriptor;
+    }
+
     @Override
     public ToolResult invoke(Map<String, Object> arguments, InvocationContext ctx)
             throws ToolInvocationException {
