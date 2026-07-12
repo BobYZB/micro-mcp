@@ -34,7 +34,7 @@ The highest-risk missing path is:
 | P0-2 | Completed | Real REST annotation discovery | Discovery supports class and method paths, HTTP methods, parameter locations, request bodies, ignore rules, naming, and basic conflict behavior. |
 | P0-3 | Completed | OpenAPI/Swagger discovery | A spec document can be converted into MCP tool definitions backed by REST invokers. |
 | P0-4 | Completed | Standalone runnable entry | Users can start a server from a config file using a main class or packaged artifact. |
-| P0-5 | Not started | Embedded SDK entry | Java users can create and start the server through a stable programmatic API. |
+| P0-5 | Completed | Embedded SDK entry | Java users can create and start the server through a stable programmatic API. |
 | P0-6 | Not started | Configuration system | Runtime config can define server metadata, transport, scanning, adapters, security, and timeouts. |
 | P0-7 | Not started | Streamable HTTP transport | The server supports the current MCP HTTP transport model rather than only the legacy SSE pattern. |
 | P0-8 | Not started | Stdio transport | The server can run over standard input/output for local MCP clients. |

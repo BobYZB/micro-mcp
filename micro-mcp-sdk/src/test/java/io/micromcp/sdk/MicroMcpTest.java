@@ -1,0 +1,96 @@
+package io.micromcp.sdk;
+
+import io.micromcp.core.annotation.McpParam;
+import io.micromcp.core.annotation.McpTool;
+import io.micromcp.core.annotation.McpToolSource;
+import io.micromcp.server.McpServer;
+import io.micromcp.transport.McpTransport;
+import io.micromcp.transport.MessageHandler;
+import org.junit.Test;
+
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+public class MicroMcpTest {
+
+    @McpToolSource
+    public static class UserTools {
+        @McpTool(name = "sdk_users_get", description = "Get user")
+        public String getUser(@McpParam(name = "id") String id) {
+            return id;
+        }
+    }
+
+    @Test
+    public void testBuildScansPackages() {
+        McpServer server = MicroMcp.builder()
+                .transport(new StubTransport())
+                .restBaseUrl("http://localhost:8080")
+                .scanPackage("io.micromcp.sdk")
+                .build();
+
+        assertNotNull(server.getRegistry().getTool("sdk_users_get"));
+    }
+
+    @Test
+    public void testBuildRegistersOpenApiSpec() {
+        String spec = "{\"openapi\":\"3.0.3\",\"paths\":{\"/health\":{\"get\":{\"operationId\":\"sdkHealth\"}}}}";
+
+        McpServer server = MicroMcp.builder()
+                .transport(new StubTransport())
+                .restBaseUrl("http://localhost:8080")
+                .openApiSpec(spec)
+                .build();
+
+        assertNotNull(server.getRegistry().getTool("sdkHealth"));
+    }
+
+    @Test
+    public void testStartStartsTransport() throws Exception {
+        StubTransport transport = new StubTransport();
+
+        McpServer server = MicroMcp.builder()
+                .transport(transport)
+                .start();
+
+        assertTrue(server.isRunning());
+        assertTrue(transport.running);
+        server.stop();
+    }
+
+    private static final class StubTransport implements McpTransport {
+        private boolean running;
+
+        @Override
+        public void setMessageHandler(MessageHandler handler) {
+        }
+
+        @Override
+        public void sendMessage(String sessionId, String message) {
+        }
+
+        @Override
+        public void broadcast(String message) {
+        }
+
+        @Override
+        public String getType() {
+            return "stub";
+        }
+
+        @Override
+        public void start() {
+            running = true;
+        }
+
+        @Override
+        public void stop() {
+            running = false;
+        }
+
+        @Override
+        public boolean isRunning() {
+            return running;
+        }
+    }
+}

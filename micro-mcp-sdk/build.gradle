@@ -1,0 +1,9 @@
+// micro-mcp-sdk: embedded Java facade
+apply plugin: 'java-library'
+
+dependencies {
+    api project(':micro-mcp-core')
+    api project(':micro-mcp-server')
+    api project(':micro-mcp-transport')
+    implementation project(':micro-mcp-adapter')
+}
