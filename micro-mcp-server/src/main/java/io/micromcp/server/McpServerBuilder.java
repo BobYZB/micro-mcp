@@ -29,6 +29,7 @@ public class McpServerBuilder {
     private AdapterConfig restAdapterConfig;
     private ClassScanner classScanner = new ClassScanner();
     private final List<String> scanPackages = new ArrayList<String>();
+    private final List<String> openApiSpecs = new ArrayList<String>();
 
     McpServerBuilder() {
     }
@@ -84,6 +85,14 @@ public class McpServerBuilder {
         return this;
     }
 
+    public McpServerBuilder openApiSpec(String specJson) {
+        if (specJson == null || specJson.trim().isEmpty()) {
+            throw new IllegalArgumentException("specJson cannot be null or empty");
+        }
+        this.openApiSpecs.add(specJson);
+        return this;
+    }
+
     /**
      * Build and return the configured {@link McpServer}.
      *
@@ -105,7 +114,7 @@ public class McpServerBuilder {
 
     private void registerDiscoveredTools(McpRegistry registry, List<ProtocolAdapter> adapters) {
         List<String> packages = effectiveScanPackages();
-        if (packages.isEmpty()) {
+        if (packages.isEmpty() && openApiSpecs.isEmpty()) {
             return;
         }
 
@@ -125,6 +134,13 @@ public class McpServerBuilder {
                 }
             } catch (Exception e) {
                 throw new IllegalStateException("Failed to scan package: " + basePackage, e);
+            }
+        }
+
+        for (String specJson : openApiSpecs) {
+            List<ToolDefinition> tools = restAdapter.discoverOpenApiTools(specJson);
+            for (ToolDefinition tool : tools) {
+                registry.registerTool(tool);
             }
         }
     }

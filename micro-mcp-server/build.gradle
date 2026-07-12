@@ -1,4 +1,10 @@
 // micro-mcp-server: 服务器组装 + Builder + 入口
+apply plugin: 'application'
+
+application {
+    mainClass = 'io.micromcp.server.StandaloneMcpServer'
+}
+
 dependencies {
     implementation project(':micro-mcp-core')
     implementation project(':micro-mcp-protocol')
