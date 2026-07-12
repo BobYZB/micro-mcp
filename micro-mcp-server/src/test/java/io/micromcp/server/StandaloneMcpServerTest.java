@@ -33,6 +33,20 @@ public class StandaloneMcpServerTest {
         assertNotNull(server.getRegistry().getTool("healthCheck"));
     }
 
+    @Test
+    public void testBuildFromJsonFile() throws Exception {
+        Path config = Files.createTempFile("micro-mcp-config", ".json");
+        String json = "{"
+                + "\"transport\":{\"type\":\"sse\",\"host\":\"127.0.0.1\",\"port\":0},"
+                + "\"rest\":{\"baseUrl\":\"http://localhost:8080\",\"scanPackages\":[\"io.micromcp.server.fixture\"]}"
+                + "}";
+        Files.write(config, json.getBytes(StandardCharsets.UTF_8));
+
+        McpServer server = StandaloneMcpServer.buildFromFile(config.toString());
+
+        assertNotNull(server.getRegistry().getTool("users_get"));
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void testBuildFromPropertiesRejectsUnsupportedTransport() throws Exception {
         Properties properties = baseProperties();

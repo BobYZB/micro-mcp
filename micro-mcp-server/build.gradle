@@ -6,6 +6,7 @@ application {
 }
 
 dependencies {
+    implementation project(':micro-mcp-config')
     implementation project(':micro-mcp-core')
     implementation project(':micro-mcp-protocol')
     implementation project(':micro-mcp-transport')
