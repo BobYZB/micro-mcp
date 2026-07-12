@@ -8,6 +8,9 @@ import io.micromcp.transport.McpTransport;
 import io.micromcp.transport.MessageHandler;
 import org.junit.Test;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -62,6 +65,15 @@ public class MicroMcpTest {
     public void testBuildWithStreamableHttpTransport() {
         McpServer server = MicroMcp.builder()
                 .streamableHttpTransport("127.0.0.1", 0)
+                .build();
+
+        assertNotNull(server);
+    }
+
+    @Test
+    public void testBuildWithStdioTransport() {
+        McpServer server = MicroMcp.builder()
+                .stdioTransport(new ByteArrayInputStream(new byte[0]), new ByteArrayOutputStream())
                 .build();
 
         assertNotNull(server);

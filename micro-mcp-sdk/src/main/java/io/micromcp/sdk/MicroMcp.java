@@ -7,8 +7,11 @@ import io.micromcp.server.McpServerBuilder;
 import io.micromcp.transport.McpTransport;
 import io.micromcp.transport.TransportConfig;
 import io.micromcp.transport.sse.SseTransport;
+import io.micromcp.transport.stdio.StdioTransport;
 import io.micromcp.transport.streamablehttp.StreamableHttpTransport;
 
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -89,6 +92,16 @@ public final class MicroMcp {
             config.setPort(port);
             config.setBasePath(basePath);
             this.transport = new StreamableHttpTransport(config);
+            return this;
+        }
+
+        public Builder stdioTransport() {
+            this.transport = new StdioTransport();
+            return this;
+        }
+
+        public Builder stdioTransport(InputStream input, OutputStream output) {
+            this.transport = new StdioTransport(input, output);
             return this;
         }
 

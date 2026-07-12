@@ -61,6 +61,16 @@ public class StandaloneMcpServerTest {
         }
     }
 
+    @Test
+    public void testBuildSupportsStdioTransport() throws Exception {
+        Properties properties = baseProperties();
+        properties.setProperty("transport.type", "stdio");
+
+        McpServer server = StandaloneMcpServer.buildFromProperties(properties);
+
+        assertNotNull(server);
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void testBuildFromPropertiesRejectsUnsupportedTransport() throws Exception {
         Properties properties = baseProperties();

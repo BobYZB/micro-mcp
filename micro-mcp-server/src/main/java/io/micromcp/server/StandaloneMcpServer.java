@@ -5,6 +5,7 @@ import io.micromcp.config.McpConfigLoader;
 import io.micromcp.config.McpServerConfig;
 import io.micromcp.transport.TransportConfig;
 import io.micromcp.transport.sse.SseTransport;
+import io.micromcp.transport.stdio.StdioTransport;
 import io.micromcp.transport.streamablehttp.StreamableHttpTransport;
 
 import java.io.IOException;
@@ -56,7 +57,8 @@ public final class StandaloneMcpServer {
         transportConfig.setBasePath(config.getTransport().getBasePath());
 
         if (!"sse".equalsIgnoreCase(transportConfig.getType())
-                && !"streamable-http".equalsIgnoreCase(transportConfig.getType())) {
+                && !"streamable-http".equalsIgnoreCase(transportConfig.getType())
+                && !"stdio".equalsIgnoreCase(transportConfig.getType())) {
             throw new IllegalArgumentException("Unsupported standalone transport: " + transportConfig.getType());
         }
 
@@ -89,6 +91,9 @@ public final class StandaloneMcpServer {
     }
 
     private static io.micromcp.transport.McpTransport createTransport(TransportConfig config) {
+        if ("stdio".equalsIgnoreCase(config.getType())) {
+            return new StdioTransport();
+        }
         if ("streamable-http".equalsIgnoreCase(config.getType())) {
             return new StreamableHttpTransport(config);
         }
