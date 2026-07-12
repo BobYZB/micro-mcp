@@ -4,6 +4,7 @@ import io.micromcp.core.DefaultMcpRegistry;
 import io.micromcp.core.Lifecycle;
 import io.micromcp.core.McpException;
 import io.micromcp.core.McpRegistry;
+import io.micromcp.adapter.ProtocolAdapter;
 import io.micromcp.protocol.JsonRpcCodec;
 import io.micromcp.protocol.JsonRpcException;
 import io.micromcp.protocol.JsonRpcRequest;
@@ -15,6 +16,10 @@ import io.micromcp.transport.MessageContext;
 import io.micromcp.transport.MessageHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Assembles and manages the micro-mcp server lifecycle.
@@ -31,13 +36,16 @@ public class McpServer implements Lifecycle {
     private final McpRegistry registry;
     private final McpProtocolHandler protocolHandler;
     private final JsonRpcCodec codec;
+    private final List<ProtocolAdapter> adapters;
 
     McpServer(McpTransport transport, McpRegistry registry,
-              McpProtocolHandler protocolHandler, JsonRpcCodec codec) {
+              McpProtocolHandler protocolHandler, JsonRpcCodec codec,
+              List<ProtocolAdapter> adapters) {
         this.transport = transport;
         this.registry = registry;
         this.protocolHandler = protocolHandler;
         this.codec = codec;
+        this.adapters = Collections.unmodifiableList(new ArrayList<ProtocolAdapter>(adapters));
     }
 
     /**
@@ -54,10 +62,21 @@ public class McpServer implements Lifecycle {
         return registry;
     }
 
+    /**
+     * Returns protocol adapters managed by this server.
+     */
+    public List<ProtocolAdapter> getAdapters() {
+        return adapters;
+    }
+
     @Override
     public void start() throws McpException {
         if (isRunning()) {
             return;
+        }
+
+        for (ProtocolAdapter adapter : adapters) {
+            adapter.start();
         }
 
         // Wire: transport → codec → protocol handler
@@ -78,6 +97,9 @@ public class McpServer implements Lifecycle {
             return;
         }
         transport.stop();
+        for (ProtocolAdapter adapter : adapters) {
+            adapter.stop();
+        }
         log.info("McpServer stopped");
     }
 

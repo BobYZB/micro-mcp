@@ -1,7 +1,10 @@
 package io.micromcp.server;
 
+import io.micromcp.adapter.AdapterConfig;
+import io.micromcp.adapter.ProtocolAdapter;
 import io.micromcp.core.DefaultMcpRegistry;
 import io.micromcp.core.McpRegistry;
+import io.micromcp.core.ToolDefinition;
 import io.micromcp.protocol.McpProtocolHandler;
 import io.micromcp.transport.McpTransport;
 import io.micromcp.transport.MessageContext;
@@ -61,6 +64,57 @@ public class McpServerTest {
                 .build();
 
         assertSame(customRegistry, server.getRegistry());
+    }
+
+    @Test
+    public void testBuilderScansAndRegistersRestTools() {
+        AdapterConfig config = new AdapterConfig();
+        config.setBaseUrl("http://localhost:8080");
+
+        server = McpServer.builder()
+                .transport(stubTransport())
+                .restAdapter(config)
+                .scanPackage("io.micromcp.server.fixture")
+                .build();
+
+        ToolDefinition tool = server.getRegistry().getTool("users_get");
+        assertNotNull(tool);
+        assertNotNull(tool.getInvoker());
+    }
+
+    @Test
+    public void testBuilderUsesScanPackagesFromRestConfig() {
+        AdapterConfig config = new AdapterConfig();
+        config.setBaseUrl("http://localhost:8080");
+        config.getScanPackages().add("io.micromcp.server.fixture");
+
+        server = McpServer.builder()
+                .transport(stubTransport())
+                .restAdapter(config)
+                .build();
+
+        assertNotNull(server.getRegistry().getTool("users_get"));
+    }
+
+    @Test
+    public void testServerStartsAndStopsManagedAdapters() throws Exception {
+        AdapterConfig config = new AdapterConfig();
+        config.setBaseUrl("http://localhost:8080");
+
+        server = McpServer.builder()
+                .transport(stubTransport())
+                .restAdapter(config)
+                .scanPackage("io.micromcp.server.fixture")
+                .build();
+
+        ProtocolAdapter adapter = server.getAdapters().get(0);
+        assertFalse(adapter.isRunning());
+
+        server.start();
+        assertTrue(adapter.isRunning());
+
+        server.stop();
+        assertFalse(adapter.isRunning());
     }
 
     @Test

@@ -1,10 +1,21 @@
 package io.micromcp.server;
 
+import io.micromcp.adapter.AdapterConfig;
+import io.micromcp.adapter.ProtocolAdapter;
+import io.micromcp.adapter.rest.RestProtocolAdapter;
 import io.micromcp.core.DefaultMcpRegistry;
 import io.micromcp.core.McpRegistry;
+import io.micromcp.core.ToolDefinition;
 import io.micromcp.protocol.JsonRpcCodec;
 import io.micromcp.protocol.McpProtocolHandler;
+import io.micromcp.scanner.ClassScanner;
+import io.micromcp.scanner.ScanResult;
 import io.micromcp.transport.McpTransport;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Fluent builder for {@link McpServer}.
@@ -15,6 +26,9 @@ public class McpServerBuilder {
     private McpRegistry registry;
     private String serverName = "micro-mcp";
     private String serverVersion = "1.0.0";
+    private AdapterConfig restAdapterConfig;
+    private ClassScanner classScanner = new ClassScanner();
+    private final List<String> scanPackages = new ArrayList<String>();
 
     McpServerBuilder() {
     }
@@ -39,6 +53,37 @@ public class McpServerBuilder {
         return this;
     }
 
+    public McpServerBuilder restAdapter(AdapterConfig config) {
+        this.restAdapterConfig = config;
+        return this;
+    }
+
+    public McpServerBuilder scanner(ClassScanner classScanner) {
+        if (classScanner == null) {
+            throw new IllegalArgumentException("classScanner cannot be null");
+        }
+        this.classScanner = classScanner;
+        return this;
+    }
+
+    public McpServerBuilder scanPackage(String basePackage) {
+        if (basePackage == null || basePackage.isEmpty()) {
+            throw new IllegalArgumentException("basePackage cannot be null or empty");
+        }
+        this.scanPackages.add(basePackage);
+        return this;
+    }
+
+    public McpServerBuilder scanPackages(List<String> basePackages) {
+        if (basePackages == null) {
+            throw new IllegalArgumentException("basePackages cannot be null");
+        }
+        for (String basePackage : basePackages) {
+            scanPackage(basePackage);
+        }
+        return this;
+    }
+
     /**
      * Build and return the configured {@link McpServer}.
      *
@@ -50,9 +95,46 @@ public class McpServerBuilder {
         }
 
         McpRegistry effectiveRegistry = registry != null ? registry : new DefaultMcpRegistry();
+        List<ProtocolAdapter> adapters = new ArrayList<ProtocolAdapter>();
+        registerDiscoveredTools(effectiveRegistry, adapters);
         McpProtocolHandler protocolHandler = new McpProtocolHandler(effectiveRegistry);
         JsonRpcCodec codec = new JsonRpcCodec();
 
-        return new McpServer(transport, effectiveRegistry, protocolHandler, codec);
+        return new McpServer(transport, effectiveRegistry, protocolHandler, codec, adapters);
+    }
+
+    private void registerDiscoveredTools(McpRegistry registry, List<ProtocolAdapter> adapters) {
+        List<String> packages = effectiveScanPackages();
+        if (packages.isEmpty()) {
+            return;
+        }
+
+        if (restAdapterConfig == null) {
+            throw new IllegalStateException("Package scanning requires restAdapter(...) configuration");
+        }
+
+        RestProtocolAdapter restAdapter = new RestProtocolAdapter(restAdapterConfig);
+        adapters.add(restAdapter);
+
+        for (String basePackage : packages) {
+            try {
+                ScanResult result = classScanner.scan(basePackage);
+                List<ToolDefinition> tools = restAdapter.discoverTools(result.getToolClasses());
+                for (ToolDefinition tool : tools) {
+                    registry.registerTool(tool);
+                }
+            } catch (Exception e) {
+                throw new IllegalStateException("Failed to scan package: " + basePackage, e);
+            }
+        }
+    }
+
+    private List<String> effectiveScanPackages() {
+        Set<String> packages = new LinkedHashSet<String>();
+        packages.addAll(scanPackages);
+        if (restAdapterConfig != null && restAdapterConfig.getScanPackages() != null) {
+            packages.addAll(restAdapterConfig.getScanPackages());
+        }
+        return new ArrayList<String>(packages);
     }
 }
