@@ -909,6 +909,111 @@ public class McpProtocolHandlerTest {
         assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
     }
 
+    // --- list pagination ---
+
+    @Test
+    public void testToolsListSupportsPagination() {
+        registry.registerTool(ToolDefinition.builder().name("a").description("A").build());
+        registry.registerTool(ToolDefinition.builder().name("b").description("B").build());
+        registry.registerTool(ToolDefinition.builder().name("c").description("C").build());
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("limit", 2);
+
+        JsonRpcResponse first = handler.handleRequest(buildRequest(1, "tools/list", params));
+
+        Map<?, ?> firstResult = (Map<?, ?>) first.getResult();
+        List<?> firstTools = (List<?>) firstResult.get("tools");
+        assertEquals(2, firstTools.size());
+        assertEquals("2", firstResult.get("nextCursor"));
+
+        Map<String, Object> secondParams = new HashMap<String, Object>();
+        secondParams.put("cursor", firstResult.get("nextCursor"));
+        secondParams.put("limit", 2);
+        JsonRpcResponse second = handler.handleRequest(buildRequest(2, "tools/list", secondParams));
+
+        Map<?, ?> secondResult = (Map<?, ?>) second.getResult();
+        List<?> secondTools = (List<?>) secondResult.get("tools");
+        assertEquals(1, secondTools.size());
+        assertFalse(secondResult.containsKey("nextCursor"));
+    }
+
+    @Test
+    public void testResourcesListSupportsPagination() {
+        registry.registerResource(ResourceDefinition.builder()
+                .uri("file:///a")
+                .name("A")
+                .reader(uri -> ResourceContent.text(uri, "a"))
+                .build());
+        registry.registerResource(ResourceDefinition.builder()
+                .uri("file:///b")
+                .name("B")
+                .reader(uri -> ResourceContent.text(uri, "b"))
+                .build());
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("limit", 1);
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "resources/list", params));
+
+        Map<?, ?> result = (Map<?, ?>) response.getResult();
+        assertEquals(1, ((List<?>) result.get("resources")).size());
+        assertEquals("1", result.get("nextCursor"));
+    }
+
+    @Test
+    public void testResourceTemplatesListSupportsPagination() {
+        registry.registerResourceTemplate(ResourceTemplateDefinition.builder()
+                .uriTemplate("file:///{a}")
+                .name("A")
+                .build());
+        registry.registerResourceTemplate(ResourceTemplateDefinition.builder()
+                .uriTemplate("http://{b}")
+                .name("B")
+                .build());
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("limit", 1);
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "resources/templates/list", params));
+
+        Map<?, ?> result = (Map<?, ?>) response.getResult();
+        assertEquals(1, ((List<?>) result.get("resourceTemplates")).size());
+        assertEquals("1", result.get("nextCursor"));
+    }
+
+    @Test
+    public void testPromptsListSupportsPagination() {
+        registry.registerPrompt(PromptDefinition.builder()
+                .name("a")
+                .description("A")
+                .renderer(args -> PromptResult.of("A", Collections.singletonList(
+                        PromptMessage.user(io.micromcp.core.ContentItem.text("a")))))
+                .build());
+        registry.registerPrompt(PromptDefinition.builder()
+                .name("b")
+                .description("B")
+                .renderer(args -> PromptResult.of("B", Collections.singletonList(
+                        PromptMessage.user(io.micromcp.core.ContentItem.text("b")))))
+                .build());
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("limit", 1);
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "prompts/list", params));
+
+        Map<?, ?> result = (Map<?, ?>) response.getResult();
+        assertEquals(1, ((List<?>) result.get("prompts")).size());
+        assertEquals("1", result.get("nextCursor"));
+    }
+
+    @Test
+    public void testListRejectsInvalidPaginationParams() {
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("limit", 0);
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "tools/list", params));
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
+    }
+
     // --- Internal error handling ---
 
     @Test

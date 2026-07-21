@@ -20,6 +20,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,6 +43,7 @@ public class McpProtocolHandler {
     private final Map<String, MethodHandler> handlers = new ConcurrentHashMap<String, MethodHandler>();
     private final Set<String> resourceSubscriptions =
             Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+    private static final int DEFAULT_PAGE_LIMIT = 100;
     private final String serverName;
     private final String serverVersion;
     private volatile LifecycleState lifecycleState = LifecycleState.NEW;
@@ -141,6 +143,51 @@ public class McpProtocolHandler {
         READY
     }
 
+    private <T> Page<T> paginate(List<T> values, Map<String, Object> params) throws JsonRpcException {
+        int cursor = integerParam(params, "cursor", 0);
+        int limit = integerParam(params, "limit", DEFAULT_PAGE_LIMIT);
+        if (cursor < 0) {
+            throw new JsonRpcException(new JsonRpcError(
+                    JsonRpcError.INVALID_PARAMS, "cursor must be greater than or equal to 0"));
+        }
+        if (limit <= 0) {
+            throw new JsonRpcException(new JsonRpcError(
+                    JsonRpcError.INVALID_PARAMS, "limit must be greater than 0"));
+        }
+
+        int from = Math.min(cursor, values.size());
+        int to = Math.min(from + limit, values.size());
+        List<T> pageItems = new ArrayList<T>(values.subList(from, to));
+        String nextCursor = to < values.size() ? String.valueOf(to) : null;
+        return new Page<T>(pageItems, nextCursor);
+    }
+
+    private int integerParam(Map<String, Object> params, String name, int defaultValue) throws JsonRpcException {
+        if (params == null || !params.containsKey(name) || params.get(name) == null) {
+            return defaultValue;
+        }
+        Object value = params.get(name);
+        try {
+            if (value instanceof Number) {
+                return ((Number) value).intValue();
+            }
+            return Integer.parseInt(String.valueOf(value));
+        } catch (NumberFormatException e) {
+            throw new JsonRpcException(new JsonRpcError(
+                    JsonRpcError.INVALID_PARAMS, name + " must be an integer"));
+        }
+    }
+
+    private static final class Page<T> {
+        private final List<T> items;
+        private final String nextCursor;
+
+        private Page(List<T> items, String nextCursor) {
+            this.items = items;
+            this.nextCursor = nextCursor;
+        }
+    }
+
     // -------------------------------------------------------------------------
     // ping
     // -------------------------------------------------------------------------
@@ -215,10 +262,17 @@ public class McpProtocolHandler {
     private final class ToolsListHandler implements MethodHandler {
         @Override
         public Object handle(Map<String, Object> params) throws JsonRpcException {
-            List<ToolDefinition> toolDefs = registry.listTools();
-            List<Map<String, Object>> tools = new ArrayList<Map<String, Object>>(toolDefs.size());
+            List<ToolDefinition> toolDefs = new ArrayList<ToolDefinition>(registry.listTools());
+            Collections.sort(toolDefs, new Comparator<ToolDefinition>() {
+                @Override
+                public int compare(ToolDefinition left, ToolDefinition right) {
+                    return left.getName().compareTo(right.getName());
+                }
+            });
+            Page<ToolDefinition> page = paginate(toolDefs, params);
+            List<Map<String, Object>> tools = new ArrayList<Map<String, Object>>(page.items.size());
 
-            for (ToolDefinition def : toolDefs) {
+            for (ToolDefinition def : page.items) {
                 Map<String, Object> entry = new LinkedHashMap<String, Object>();
                 entry.put("name", def.getName());
                 entry.put("description", def.getDescription());
@@ -228,6 +282,9 @@ public class McpProtocolHandler {
 
             Map<String, Object> result = new HashMap<String, Object>();
             result.put("tools", tools);
+            if (page.nextCursor != null) {
+                result.put("nextCursor", page.nextCursor);
+            }
             return result;
         }
 
@@ -468,10 +525,17 @@ public class McpProtocolHandler {
     private final class ResourcesListHandler implements MethodHandler {
         @Override
         public Object handle(Map<String, Object> params) throws JsonRpcException {
-            List<ResourceDefinition> defs = registry.listResources();
-            List<Map<String, Object>> resources = new ArrayList<Map<String, Object>>(defs.size());
+            List<ResourceDefinition> defs = new ArrayList<ResourceDefinition>(registry.listResources());
+            Collections.sort(defs, new Comparator<ResourceDefinition>() {
+                @Override
+                public int compare(ResourceDefinition left, ResourceDefinition right) {
+                    return left.getUri().compareTo(right.getUri());
+                }
+            });
+            Page<ResourceDefinition> page = paginate(defs, params);
+            List<Map<String, Object>> resources = new ArrayList<Map<String, Object>>(page.items.size());
 
-            for (ResourceDefinition def : defs) {
+            for (ResourceDefinition def : page.items) {
                 Map<String, Object> entry = new LinkedHashMap<String, Object>();
                 entry.put("uri", def.getUri());
                 entry.put("name", def.getName());
@@ -486,6 +550,9 @@ public class McpProtocolHandler {
 
             Map<String, Object> result = new HashMap<String, Object>();
             result.put("resources", resources);
+            if (page.nextCursor != null) {
+                result.put("nextCursor", page.nextCursor);
+            }
             return result;
         }
     }
@@ -497,10 +564,18 @@ public class McpProtocolHandler {
     private final class ResourceTemplatesListHandler implements MethodHandler {
         @Override
         public Object handle(Map<String, Object> params) throws JsonRpcException {
-            List<ResourceTemplateDefinition> defs = registry.listResourceTemplates();
-            List<Map<String, Object>> templates = new ArrayList<Map<String, Object>>(defs.size());
+            List<ResourceTemplateDefinition> defs =
+                    new ArrayList<ResourceTemplateDefinition>(registry.listResourceTemplates());
+            Collections.sort(defs, new Comparator<ResourceTemplateDefinition>() {
+                @Override
+                public int compare(ResourceTemplateDefinition left, ResourceTemplateDefinition right) {
+                    return left.getUriTemplate().compareTo(right.getUriTemplate());
+                }
+            });
+            Page<ResourceTemplateDefinition> page = paginate(defs, params);
+            List<Map<String, Object>> templates = new ArrayList<Map<String, Object>>(page.items.size());
 
-            for (ResourceTemplateDefinition def : defs) {
+            for (ResourceTemplateDefinition def : page.items) {
                 Map<String, Object> entry = new LinkedHashMap<String, Object>();
                 entry.put("uriTemplate", def.getUriTemplate());
                 entry.put("name", def.getName());
@@ -515,6 +590,9 @@ public class McpProtocolHandler {
 
             Map<String, Object> result = new HashMap<String, Object>();
             result.put("resourceTemplates", templates);
+            if (page.nextCursor != null) {
+                result.put("nextCursor", page.nextCursor);
+            }
             return result;
         }
     }
@@ -643,10 +721,17 @@ public class McpProtocolHandler {
     private final class PromptsListHandler implements MethodHandler {
         @Override
         public Object handle(Map<String, Object> params) throws JsonRpcException {
-            List<PromptDefinition> defs = registry.listPrompts();
-            List<Map<String, Object>> prompts = new ArrayList<Map<String, Object>>(defs.size());
+            List<PromptDefinition> defs = new ArrayList<PromptDefinition>(registry.listPrompts());
+            Collections.sort(defs, new Comparator<PromptDefinition>() {
+                @Override
+                public int compare(PromptDefinition left, PromptDefinition right) {
+                    return left.getName().compareTo(right.getName());
+                }
+            });
+            Page<PromptDefinition> page = paginate(defs, params);
+            List<Map<String, Object>> prompts = new ArrayList<Map<String, Object>>(page.items.size());
 
-            for (PromptDefinition def : defs) {
+            for (PromptDefinition def : page.items) {
                 Map<String, Object> entry = new LinkedHashMap<String, Object>();
                 entry.put("name", def.getName());
                 if (def.getDescription() != null) {
@@ -670,6 +755,9 @@ public class McpProtocolHandler {
 
             Map<String, Object> result = new HashMap<String, Object>();
             result.put("prompts", prompts);
+            if (page.nextCursor != null) {
+                result.put("nextCursor", page.nextCursor);
+            }
             return result;
         }
     }
