@@ -1,8 +1,11 @@
 package io.micromcp.adapter;
 
 import io.micromcp.core.Lifecycle;
+import io.micromcp.core.PromptDefinition;
+import io.micromcp.core.ResourceDefinition;
 import io.micromcp.core.ToolDefinition;
 
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -22,4 +25,12 @@ public interface ProtocolAdapter extends Lifecycle {
      * @return list of discovered ToolDefinition instances
      */
     List<ToolDefinition> discoverTools(List<Class<?>> classes);
+
+    default List<ResourceDefinition> discoverResources(List<Class<?>> classes) {
+        return Collections.emptyList();
+    }
+
+    default List<PromptDefinition> discoverPrompts(List<Class<?>> classes) {
+        return Collections.emptyList();
+    }
 }

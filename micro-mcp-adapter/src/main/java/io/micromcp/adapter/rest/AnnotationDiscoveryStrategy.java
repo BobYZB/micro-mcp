@@ -1,11 +1,22 @@
 package io.micromcp.adapter.rest;
 
 import io.micromcp.adapter.AdapterConfig;
+import io.micromcp.core.ContentItem;
 import io.micromcp.core.JsonSchema;
+import io.micromcp.core.PromptArgument;
+import io.micromcp.core.PromptDefinition;
+import io.micromcp.core.PromptMessage;
+import io.micromcp.core.PromptResult;
+import io.micromcp.core.ResourceContent;
+import io.micromcp.core.ResourceDefinition;
+import io.micromcp.core.ResourceReadException;
 import io.micromcp.core.ToolDefinition;
 import io.micromcp.core.annotation.McpExpose;
 import io.micromcp.core.annotation.McpIgnore;
 import io.micromcp.core.annotation.McpParam;
+import io.micromcp.core.annotation.McpPrompt;
+import io.micromcp.core.annotation.McpResource;
+import io.micromcp.core.annotation.McpResourceSource;
 import io.micromcp.core.annotation.McpTool;
 import io.micromcp.core.annotation.McpToolSource;
 import org.slf4j.Logger;
@@ -13,11 +24,14 @@ import org.slf4j.LoggerFactory;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -74,9 +88,176 @@ public class AnnotationDiscoveryStrategy {
         return tools;
     }
 
+    public List<ResourceDefinition> discoverResources(List<Class<?>> classes) {
+        List<ResourceDefinition> resources = new ArrayList<ResourceDefinition>();
+        Set<String> resourceUris = new HashSet<String>();
+
+        for (Class<?> clazz : classes) {
+            if (!clazz.isAnnotationPresent(McpResourceSource.class)) {
+                continue;
+            }
+
+            Object instance = instantiate(clazz);
+            for (Method method : clazz.getDeclaredMethods()) {
+                if (method.isAnnotationPresent(McpIgnore.class)) {
+                    continue;
+                }
+                McpResource resource = method.getAnnotation(McpResource.class);
+                if (resource == null) {
+                    continue;
+                }
+                if (resourceUris.contains(resource.uri())) {
+                    log.warn("Skipping duplicate resource URI: {}", resource.uri());
+                    continue;
+                }
+                method.setAccessible(true);
+                resourceUris.add(resource.uri());
+                resources.add(buildResourceDefinition(instance, method, resource));
+            }
+        }
+
+        return resources;
+    }
+
+    public List<PromptDefinition> discoverPrompts(List<Class<?>> classes) {
+        List<PromptDefinition> prompts = new ArrayList<PromptDefinition>();
+        Set<String> promptNames = new HashSet<String>();
+
+        for (Class<?> clazz : classes) {
+            Object instance = instantiate(clazz);
+            for (Method method : clazz.getDeclaredMethods()) {
+                if (method.isAnnotationPresent(McpIgnore.class)) {
+                    continue;
+                }
+                McpPrompt prompt = method.getAnnotation(McpPrompt.class);
+                if (prompt == null) {
+                    continue;
+                }
+                if (promptNames.contains(prompt.name())) {
+                    log.warn("Skipping duplicate prompt name: {}", prompt.name());
+                    continue;
+                }
+                method.setAccessible(true);
+                promptNames.add(prompt.name());
+                prompts.add(buildPromptDefinition(instance, method, prompt));
+            }
+        }
+
+        return prompts;
+    }
+
     private boolean isDiscoverable(Class<?> clazz) {
         return clazz.isAnnotationPresent(McpExpose.class)
                 || clazz.isAnnotationPresent(McpToolSource.class);
+    }
+
+    private ResourceDefinition buildResourceDefinition(Object instance, Method method, McpResource resource) {
+        return ResourceDefinition.builder()
+                .uri(resource.uri())
+                .name(resource.name())
+                .description(resource.description().isEmpty() ? null : resource.description())
+                .mimeType(resource.mimeType().isEmpty() ? null : resource.mimeType())
+                .reader(uri -> readResource(instance, method, resource, uri))
+                .build();
+    }
+
+    private ResourceContent readResource(Object instance, Method method, McpResource resource, String uri)
+            throws ResourceReadException {
+        try {
+            Object value;
+            if (method.getParameterTypes().length == 0) {
+                value = method.invoke(instance);
+            } else if (method.getParameterTypes().length == 1) {
+                value = method.invoke(instance, uri);
+            } else {
+                throw new ResourceReadException("Resource method must have zero parameters or one URI parameter");
+            }
+            if (value instanceof ResourceContent) {
+                return (ResourceContent) value;
+            }
+            return ResourceContent.text(uri,
+                    resource.mimeType().isEmpty() ? null : resource.mimeType(),
+                    value == null ? "" : String.valueOf(value));
+        } catch (InvocationTargetException e) {
+            throw new ResourceReadException("Failed to read resource: " + e.getTargetException().getMessage(),
+                    e.getTargetException());
+        } catch (Exception e) {
+            if (e instanceof ResourceReadException) {
+                throw (ResourceReadException) e;
+            }
+            throw new ResourceReadException("Failed to read resource: " + e.getMessage(), e);
+        }
+    }
+
+    private PromptDefinition buildPromptDefinition(Object instance, Method method, McpPrompt prompt) {
+        final List<PromptArgument> arguments = buildPromptArguments(method);
+        return PromptDefinition.builder()
+                .name(prompt.name())
+                .description(prompt.description())
+                .arguments(arguments)
+                .renderer(input -> renderPrompt(instance, method, prompt, arguments, input))
+                .build();
+    }
+
+    private List<PromptArgument> buildPromptArguments(Method method) {
+        Annotation[][] paramAnnotations = method.getParameterAnnotations();
+        List<PromptArgument> arguments = new ArrayList<PromptArgument>();
+        for (int i = 0; i < paramAnnotations.length; i++) {
+            McpParam param = findMcpParam(paramAnnotations[i]);
+            if (param == null) {
+                continue;
+            }
+            arguments.add(PromptArgument.builder()
+                    .name(param.name().isEmpty() ? "arg" + i : param.name())
+                    .description(param.description().isEmpty() ? null : param.description())
+                    .required(param.required())
+                    .build());
+        }
+        return arguments;
+    }
+
+    private PromptResult renderPrompt(Object instance, Method method, McpPrompt prompt,
+                                      List<PromptArgument> arguments, Map<String, String> input) {
+        try {
+            Object value;
+            if (method.getParameterTypes().length == 1
+                    && Map.class.isAssignableFrom(method.getParameterTypes()[0])
+                    && arguments.isEmpty()) {
+                value = method.invoke(instance, input);
+            } else {
+                value = method.invoke(instance, buildPromptInvocationArguments(method, arguments, input));
+            }
+            if (value instanceof PromptResult) {
+                return (PromptResult) value;
+            }
+            return PromptResult.of(prompt.description(),
+                    Collections.singletonList(PromptMessage.user(
+                            ContentItem.text(value == null ? "" : String.valueOf(value)))));
+        } catch (InvocationTargetException e) {
+            throw new IllegalArgumentException("Failed to render prompt: "
+                    + e.getTargetException().getMessage(), e.getTargetException());
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Failed to render prompt: " + e.getMessage(), e);
+        }
+    }
+
+    private Object[] buildPromptInvocationArguments(Method method, List<PromptArgument> arguments,
+                                                    Map<String, String> input) {
+        Object[] values = new Object[method.getParameterTypes().length];
+        for (int i = 0; i < values.length; i++) {
+            if (i < arguments.size()) {
+                values[i] = input.get(arguments.get(i).getName());
+            }
+        }
+        return values;
+    }
+
+    private Object instantiate(Class<?> clazz) {
+        try {
+            return clazz.getDeclaredConstructor().newInstance();
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to instantiate " + clazz.getName(), e);
+        }
     }
 
     private ToolDefinition buildToolDefinition(Class<?> clazz, Method method, McpTool toolAnnotation,

@@ -6,6 +6,8 @@ import io.micromcp.adapter.ProtocolAdapter;
 import io.micromcp.adapter.rest.RestProtocolAdapter;
 import io.micromcp.core.DefaultMcpRegistry;
 import io.micromcp.core.McpRegistry;
+import io.micromcp.core.PromptDefinition;
+import io.micromcp.core.ResourceDefinition;
 import io.micromcp.core.ToolDefinition;
 import io.micromcp.protocol.JsonRpcCodec;
 import io.micromcp.protocol.McpProtocolHandler;
@@ -166,6 +168,14 @@ public class McpServerBuilder {
                 List<ToolDefinition> tools = adapter.discoverTools(result.getToolClasses());
                 for (ToolDefinition tool : tools) {
                     registry.registerTool(tool);
+                }
+                List<ResourceDefinition> resources = adapter.discoverResources(result.getResourceClasses());
+                for (ResourceDefinition resource : resources) {
+                    registry.registerResource(resource);
+                }
+                List<PromptDefinition> prompts = adapter.discoverPrompts(result.getPromptClasses());
+                for (PromptDefinition prompt : prompts) {
+                    registry.registerPrompt(prompt);
                 }
             } catch (Exception e) {
                 throw new IllegalStateException("Failed to scan package: " + basePackage, e);

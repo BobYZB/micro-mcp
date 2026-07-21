@@ -7,11 +7,17 @@ import io.micromcp.core.annotation.McpParam;
 import io.micromcp.core.annotation.McpToolSource;
 import io.micromcp.adapter.AdapterConfig;
 import io.micromcp.core.JsonSchema;
+import io.micromcp.core.PromptDefinition;
+import io.micromcp.core.PromptResult;
+import io.micromcp.core.ResourceContent;
+import io.micromcp.core.ResourceDefinition;
 import io.micromcp.core.ToolDefinition;
 import org.junit.Test;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -124,6 +130,27 @@ public class AnnotationDiscoveryStrategyTest {
         @McpTool(name = "duplicate_tool", description = "Second")
         public Object second() {
             return null;
+        }
+    }
+
+    @io.micromcp.core.annotation.McpResourceSource
+    static class ConfigResources {
+
+        @io.micromcp.core.annotation.McpResource(
+                uri = "config://app",
+                name = "App Config",
+                description = "Application config",
+                mimeType = "application/json")
+        public String appConfig() {
+            return "{\"enabled\":true}";
+        }
+    }
+
+    static class GreetingPrompts {
+
+        @io.micromcp.core.annotation.McpPrompt(name = "greet", description = "Greeting prompt")
+        public String greet(@McpParam(name = "name", description = "Name", required = true) String name) {
+            return "Hello, " + name;
         }
     }
 
@@ -366,6 +393,41 @@ public class AnnotationDiscoveryStrategyTest {
 
         assertEquals(1, tools.size());
         assertEquals("duplicate_tool", tools.get(0).getName());
+    }
+
+    @Test
+    public void testDiscoversAnnotatedResources() throws Exception {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+
+        List<ResourceDefinition> resources = strategy.discoverResources(
+                Collections.<Class<?>>singletonList(ConfigResources.class));
+
+        assertEquals(1, resources.size());
+        ResourceDefinition resource = resources.get(0);
+        assertEquals("config://app", resource.getUri());
+        assertEquals("App Config", resource.getName());
+        assertEquals("application/json", resource.getMimeType());
+        ResourceContent content = resource.getReader().read("config://app");
+        assertEquals("{\"enabled\":true}", content.getText());
+        assertEquals("application/json", content.getMimeType());
+    }
+
+    @Test
+    public void testDiscoversAnnotatedPrompts() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+
+        List<PromptDefinition> prompts = strategy.discoverPrompts(
+                Collections.<Class<?>>singletonList(GreetingPrompts.class));
+
+        assertEquals(1, prompts.size());
+        PromptDefinition prompt = prompts.get(0);
+        assertEquals("greet", prompt.getName());
+        assertEquals(1, prompt.getArguments().size());
+        assertEquals("name", prompt.getArguments().get(0).getName());
+        Map<String, String> args = new HashMap<String, String>();
+        args.put("name", "Bob");
+        PromptResult result = prompt.getRenderer().render(args);
+        assertEquals("Hello, Bob", result.getMessages().get(0).getContent().getText());
     }
 
     private ToolDefinition findTool(List<ToolDefinition> tools, String name) {

@@ -4,6 +4,8 @@ import io.micromcp.adapter.AdapterConfig;
 import io.micromcp.adapter.ProtocolAdapter;
 import io.micromcp.core.DefaultMcpRegistry;
 import io.micromcp.core.McpRegistry;
+import io.micromcp.core.PromptDefinition;
+import io.micromcp.core.ResourceDefinition;
 import io.micromcp.core.ToolDefinition;
 import io.micromcp.protocol.McpProtocolHandler;
 import io.micromcp.transport.McpTransport;
@@ -17,7 +19,10 @@ import org.junit.After;
 import org.junit.Test;
 
 import java.net.ServerSocket;
+import java.util.HashMap;
+import java.util.Map;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
@@ -82,6 +87,30 @@ public class McpServerTest {
         ToolDefinition tool = server.getRegistry().getTool("users_get");
         assertNotNull(tool);
         assertNotNull(tool.getInvoker());
+    }
+
+    @Test
+    public void testBuilderScansAndRegistersResourcesAndPrompts() throws Exception {
+        AdapterConfig config = new AdapterConfig();
+        config.setBaseUrl("http://localhost:8080");
+
+        server = McpServer.builder()
+                .transport(stubTransport())
+                .restAdapter(config)
+                .scanPackage("io.micromcp.server.fixture")
+                .build();
+
+        ResourceDefinition resource = server.getRegistry().getResource("config://server");
+        assertNotNull(resource);
+        assertEquals("{\"server\":\"test\"}",
+                resource.getReader().read("config://server").getText());
+
+        PromptDefinition prompt = server.getRegistry().getPrompt("welcome");
+        assertNotNull(prompt);
+        Map<String, String> args = new HashMap<String, String>();
+        args.put("name", "Bob");
+        assertEquals("Welcome, Bob",
+                prompt.getRenderer().render(args).getMessages().get(0).getContent().getText());
     }
 
     @Test
