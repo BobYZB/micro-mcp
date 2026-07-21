@@ -49,12 +49,12 @@ operational for the built-in implementations.
 | ID | Status | Feature | Completion Standard |
 | --- | --- | --- | --- |
 | P1-1 | Completed | Generate complete input schemas for discovered tools. | REST annotation and OpenAPI discovery populate `ToolDefinition.inputSchema`; protocol output serializes recursive JSON Schema fields including properties, required, enum, items, descriptions, and defaults. |
+| P1-2 | Completed | Validate required arguments, defaults, and types before invocation. | `tools/call` validates arguments against `ToolDefinition.inputSchema`, applies schema defaults, rejects required/type/enum mismatches with `INVALID_PARAMS`, and does not invoke invalid calls. |
 
 ## P1 Backlog
 
 | ID | Feature |
 | --- | --- |
-| P1-2 | Validate required arguments, defaults, and types before invocation. |
 | P1-3 | Map REST requests correctly, including path/query/header/cookie/body parameters. |
 | P1-4 | Use structured JSON serialization for request and response bodies. |
 | P1-5 | Preserve REST response status, headers where useful, content type, and structured output. |

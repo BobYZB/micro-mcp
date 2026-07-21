@@ -364,6 +364,109 @@ public class McpProtocolHandlerTest {
     }
 
     @Test
+    public void testToolsCallRejectsMissingRequiredArgumentBeforeInvocation() {
+        final boolean[] invoked = {false};
+        registry.registerTool(ToolDefinition.builder()
+                .name("requires_message")
+                .description("Requires message")
+                .inputSchema(JsonSchema.object()
+                        .property("message", JsonSchema.string("Message"))
+                        .required("message")
+                        .build())
+                .invoker((args, ctx) -> {
+                    invoked[0] = true;
+                    return ToolResult.text("unexpected");
+                })
+                .build());
+
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "requires_message");
+        params.put("arguments", Collections.emptyMap());
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "tools/call", params));
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
+        assertFalse(invoked[0]);
+    }
+
+    @Test
+    public void testToolsCallAppliesDefaultArgumentsBeforeInvocation() {
+        final Object[] receivedStatus = {null};
+        registry.registerTool(ToolDefinition.builder()
+                .name("default_status")
+                .description("Default status")
+                .inputSchema(JsonSchema.object()
+                        .property("status", JsonSchema.string("Status").withDefaultValue("new"))
+                        .build())
+                .invoker((args, ctx) -> {
+                    receivedStatus[0] = args.get("status");
+                    return ToolResult.text("ok");
+                })
+                .build());
+
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "default_status");
+        params.put("arguments", Collections.emptyMap());
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "tools/call", params));
+
+        assertNull(response.getError());
+        assertEquals("new", receivedStatus[0]);
+    }
+
+    @Test
+    public void testToolsCallRejectsWrongArgumentTypeBeforeInvocation() {
+        final boolean[] invoked = {false};
+        Map<String, Object> arguments = new HashMap<String, Object>();
+        arguments.put("count", "not-a-number");
+        registry.registerTool(ToolDefinition.builder()
+                .name("typed")
+                .description("Typed")
+                .inputSchema(JsonSchema.object()
+                        .property("count", JsonSchema.integer("Count"))
+                        .build())
+                .invoker((args, ctx) -> {
+                    invoked[0] = true;
+                    return ToolResult.text("unexpected");
+                })
+                .build());
+
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "typed");
+        params.put("arguments", arguments);
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "tools/call", params));
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
+        assertFalse(invoked[0]);
+    }
+
+    @Test
+    public void testToolsCallRejectsEnumMismatchBeforeInvocation() {
+        Map<String, Object> arguments = new HashMap<String, Object>();
+        arguments.put("status", "bad");
+        registry.registerTool(ToolDefinition.builder()
+                .name("enum_tool")
+                .description("Enum")
+                .inputSchema(JsonSchema.object()
+                        .property("status", JsonSchema.enumOf(Arrays.asList("new", "done"), "Status"))
+                        .build())
+                .invoker((args, ctx) -> ToolResult.text("unexpected"))
+                .build());
+
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "enum_tool");
+        params.put("arguments", arguments);
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "tools/call", params));
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
+    }
+
+    @Test
     public void testToolsCallWithUnknownToolNameReturnsError() {
         Map<String, Object> params = new HashMap<String, Object>();
         params.put("name", "non_existent_tool");

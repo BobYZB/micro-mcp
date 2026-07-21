@@ -278,10 +278,18 @@ public class McpProtocolHandler {
                         JsonRpcError.INVALID_PARAMS, "Tool not found: " + toolName));
             }
 
+            Object rawArguments = params.get("arguments");
+            if (rawArguments != null && !(rawArguments instanceof Map)) {
+                throw new JsonRpcException(new JsonRpcError(
+                        JsonRpcError.INVALID_PARAMS, "arguments must be an object"));
+            }
+
             @SuppressWarnings("unchecked")
-            Map<String, Object> arguments = params.containsKey("arguments")
-                    ? (Map<String, Object>) params.get("arguments")
-                    : Collections.<String, Object>emptyMap();
+            Map<String, Object> arguments = rawArguments != null
+                    ? new LinkedHashMap<String, Object>((Map<String, Object>) rawArguments)
+                    : new LinkedHashMap<String, Object>();
+
+            arguments = validateAndApplyDefaults(tool, arguments);
 
             // Extract progress token from _meta if present
             InvocationContext ctx = buildInvocationContext(params);
@@ -294,6 +302,108 @@ public class McpProtocolHandler {
             }
 
             return serializeToolResult(toolResult);
+        }
+
+        private Map<String, Object> validateAndApplyDefaults(ToolDefinition tool, Map<String, Object> arguments)
+                throws JsonRpcException {
+            JsonSchema inputSchema = tool.getInputSchema();
+            if (inputSchema == null) {
+                return arguments;
+            }
+            return validateObject(inputSchema, arguments, "arguments");
+        }
+
+        private Map<String, Object> validateObject(JsonSchema schema, Map<String, Object> value, String path)
+                throws JsonRpcException {
+            Map<String, Object> normalized = new LinkedHashMap<String, Object>(value);
+
+            for (Map.Entry<String, JsonSchema> property : schema.getProperties().entrySet()) {
+                String name = property.getKey();
+                JsonSchema propertySchema = property.getValue();
+                if (!normalized.containsKey(name) && propertySchema.getDefaultValue() != null) {
+                    normalized.put(name, propertySchema.getDefaultValue());
+                }
+            }
+
+            for (String requiredName : schema.getRequired()) {
+                if (!normalized.containsKey(requiredName) || normalized.get(requiredName) == null) {
+                    throw invalidParams("Missing required argument: " + trimArgumentPath(path + "." + requiredName));
+                }
+            }
+
+            for (Map.Entry<String, JsonSchema> property : schema.getProperties().entrySet()) {
+                String name = property.getKey();
+                if (!normalized.containsKey(name) || normalized.get(name) == null) {
+                    continue;
+                }
+                Object normalizedValue = validateValue(property.getValue(), normalized.get(name), path + "." + name);
+                normalized.put(name, normalizedValue);
+            }
+
+            return normalized;
+        }
+
+        private Object validateValue(JsonSchema schema, Object value, String path) throws JsonRpcException {
+            String type = schema.getType();
+            if ("object".equals(type)) {
+                if (!(value instanceof Map)) {
+                    throw invalidParams("Argument " + trimArgumentPath(path) + " must be an object");
+                }
+                @SuppressWarnings("unchecked")
+                Map<String, Object> objectValue = (Map<String, Object>) value;
+                return validateObject(schema, objectValue, path);
+            }
+            if ("array".equals(type)) {
+                if (!(value instanceof List)) {
+                    throw invalidParams("Argument " + trimArgumentPath(path) + " must be an array");
+                }
+                if (schema.getItems() != null) {
+                    List<?> listValue = (List<?>) value;
+                    for (int i = 0; i < listValue.size(); i++) {
+                        validateValue(schema.getItems(), listValue.get(i), path + "[" + i + "]");
+                    }
+                }
+                return value;
+            }
+            if ("boolean".equals(type) && !(value instanceof Boolean)) {
+                throw invalidParams("Argument " + trimArgumentPath(path) + " must be a boolean");
+            }
+            if ("integer".equals(type) && !isInteger(value)) {
+                throw invalidParams("Argument " + trimArgumentPath(path) + " must be an integer");
+            }
+            if ("number".equals(type) && !(value instanceof Number)) {
+                throw invalidParams("Argument " + trimArgumentPath(path) + " must be a number");
+            }
+            if ("string".equals(type) && !(value instanceof String)) {
+                throw invalidParams("Argument " + trimArgumentPath(path) + " must be a string");
+            }
+            if (schema.getEnumValues() != null
+                    && !schema.getEnumValues().isEmpty()
+                    && !schema.getEnumValues().contains(String.valueOf(value))) {
+                throw invalidParams("Argument " + trimArgumentPath(path)
+                        + " must be one of: " + schema.getEnumValues());
+            }
+            return value;
+        }
+
+        private boolean isInteger(Object value) {
+            if (value instanceof Byte || value instanceof Short
+                    || value instanceof Integer || value instanceof Long) {
+                return true;
+            }
+            if (value instanceof Number) {
+                double doubleValue = ((Number) value).doubleValue();
+                return Math.rint(doubleValue) == doubleValue;
+            }
+            return false;
+        }
+
+        private JsonRpcException invalidParams(String message) {
+            return new JsonRpcException(new JsonRpcError(JsonRpcError.INVALID_PARAMS, message));
+        }
+
+        private String trimArgumentPath(String path) {
+            return path.startsWith("arguments.") ? path.substring("arguments.".length()) : path;
         }
 
         private InvocationContext buildInvocationContext(Map<String, Object> params) {
