@@ -27,6 +27,13 @@ public final class ContentItem {
         return new ContentItem("text", text, null, null, null);
     }
 
+    public static ContentItem text(String text, String mimeType) {
+        if (text == null) {
+            throw new IllegalArgumentException("text cannot be null");
+        }
+        return new ContentItem("text", text, mimeType, null, null);
+    }
+
     public static ContentItem image(String mimeType, String data) {
         if (mimeType == null) {
             throw new IllegalArgumentException("mimeType cannot be null");

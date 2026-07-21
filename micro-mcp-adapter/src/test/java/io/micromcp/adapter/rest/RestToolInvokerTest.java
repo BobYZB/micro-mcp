@@ -9,6 +9,7 @@ import org.junit.Test;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
@@ -379,6 +380,37 @@ public class RestToolInvokerTest {
     }
 
     @Test
+    public void testInvokerPreservesStructuredHttpResponseMetadata() throws Exception {
+        MockHttpServer server = new MockHttpServer(200, "{\"ok\":true}");
+        server.addResponseHeader("X-RateLimit-Remaining", "99");
+        server.start();
+        try {
+            RestEndpointDescriptor descriptor = RestEndpointDescriptor.builder()
+                    .httpMethod("GET")
+                    .path("/api/items")
+                    .build();
+
+            AdapterConfig config = new AdapterConfig();
+            config.setBaseUrl("http://127.0.0.1:" + server.getPort());
+
+            ToolResult result = new RestToolInvoker(descriptor, config)
+                    .invoke(Collections.<String, Object>emptyMap(), InvocationContext.empty());
+
+            assertFalse(result.isError());
+            assertEquals("application/json", result.getContent().get(0).getMimeType());
+            Map<String, Object> structured = result.getStructuredContent();
+            assertEquals(200, structured.get("statusCode"));
+            assertEquals("application/json", structured.get("contentType"));
+            assertEquals(Boolean.TRUE, ((Map<?, ?>) structured.get("body")).get("ok"));
+            @SuppressWarnings("unchecked")
+            Map<String, List<String>> headers = (Map<String, List<String>>) structured.get("headers");
+            assertTrue(headerValues(headers, "X-RateLimit-Remaining").contains("99"));
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
     public void testInvokerAppliesDefaultHeaders() throws Exception {
         MockHttpServer server = new MockHttpServer(200, "ok");
         server.start();
@@ -401,5 +433,14 @@ public class RestToolInvokerTest {
         } finally {
             server.stop();
         }
+    }
+
+    private List<String> headerValues(Map<String, List<String>> headers, String name) {
+        for (Map.Entry<String, List<String>> header : headers.entrySet()) {
+            if (name.equalsIgnoreCase(header.getKey())) {
+                return header.getValue();
+            }
+        }
+        return Collections.emptyList();
     }
 }

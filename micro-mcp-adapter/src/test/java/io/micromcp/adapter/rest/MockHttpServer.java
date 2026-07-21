@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
@@ -24,6 +25,7 @@ public class MockHttpServer {
     private final int statusCode;
     private final String responseBody;
     private final int port;
+    private final Map<String, String> responseHeaders = new LinkedHashMap<String, String>();
     private HttpServer server;
 
     private volatile String lastRequestPath = "";
@@ -49,6 +51,9 @@ public class MockHttpServer {
                 lastRequestBody = readBody(exchange.getRequestBody());
                 byte[] bytes = responseBody.getBytes("UTF-8");
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
+                for (Map.Entry<String, String> header : responseHeaders.entrySet()) {
+                    exchange.getResponseHeaders().set(header.getKey(), header.getValue());
+                }
                 exchange.sendResponseHeaders(statusCode, bytes.length);
                 try (OutputStream os = exchange.getResponseBody()) {
                     os.write(bytes);
@@ -62,6 +67,10 @@ public class MockHttpServer {
         if (server != null) {
             server.stop(0);
         }
+    }
+
+    public void addResponseHeader(String name, String value) {
+        responseHeaders.put(name, value);
     }
 
     public int getPort() {

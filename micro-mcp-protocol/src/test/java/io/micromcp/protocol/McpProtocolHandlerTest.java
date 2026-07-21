@@ -514,6 +514,35 @@ public class McpProtocolHandlerTest {
         assertEquals(Boolean.TRUE, resultMap.get("isError"));
     }
 
+    @Test
+    public void testToolsCallSerializesStructuredContent() {
+        Map<String, Object> structured = new HashMap<String, Object>();
+        structured.put("statusCode", 200);
+        structured.put("contentType", "application/json");
+        registry.registerTool(ToolDefinition.builder()
+                .name("structured")
+                .description("Structured")
+                .invoker((args, ctx) -> ToolResult.of(
+                        Collections.singletonList(io.micromcp.core.ContentItem.text("{\"ok\":true}", "application/json")),
+                        false,
+                        structured))
+                .build());
+
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "structured");
+        params.put("arguments", Collections.emptyMap());
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "tools/call", params));
+
+        assertNull(response.getError());
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        Map<?, ?> structuredContent = (Map<?, ?>) resultMap.get("structuredContent");
+        List<?> content = (List<?>) resultMap.get("content");
+        Map<?, ?> firstContent = (Map<?, ?>) content.get(0);
+        assertEquals(200, structuredContent.get("statusCode"));
+        assertEquals("application/json", firstContent.get("mimeType"));
+    }
+
     // --- resources/list handler ---
 
     @Test

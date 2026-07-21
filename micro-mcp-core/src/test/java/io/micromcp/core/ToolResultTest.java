@@ -3,6 +3,9 @@ package io.micromcp.core;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -60,6 +63,30 @@ public class ToolResultTest {
         assertEquals("image", item.getType());
         assertEquals("image/png", item.getMimeType());
         assertEquals("base64data==", item.getData());
+    }
+
+    @Test
+    public void testTextContentItemCanCarryMimeType() {
+        ContentItem item = ContentItem.text("{\"ok\":true}", "application/json");
+
+        assertEquals("text", item.getType());
+        assertEquals("{\"ok\":true}", item.getText());
+        assertEquals("application/json", item.getMimeType());
+    }
+
+    @Test
+    public void testStructuredToolResult() {
+        Map<String, Object> structured = new LinkedHashMap<String, Object>();
+        structured.put("statusCode", 200);
+        structured.put("body", Collections.singletonMap("ok", Boolean.TRUE));
+
+        ToolResult result = ToolResult.of(
+                Collections.singletonList(ContentItem.text("{\"ok\":true}", "application/json")),
+                false,
+                structured);
+
+        assertEquals(200, result.getStructuredContent().get("statusCode"));
+        assertFalse(result.isError());
     }
 
     @Test

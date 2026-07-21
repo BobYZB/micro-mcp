@@ -442,6 +442,9 @@ public class McpProtocolHandler {
 
             Map<String, Object> response = new LinkedHashMap<String, Object>();
             response.put("content", contentList);
+            if (result.getStructuredContent() != null) {
+                response.put("structuredContent", result.getStructuredContent());
+            }
             response.put("isError", result.isError());
             return response;
         }

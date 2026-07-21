@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import io.micromcp.adapter.AdapterConfig;
+import io.micromcp.core.ContentItem;
 import io.micromcp.core.InvocationContext;
 import io.micromcp.core.ToolInvocationException;
 import io.micromcp.core.ToolInvoker;
@@ -11,6 +12,7 @@ import io.micromcp.core.ToolResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.net.URLEncoder;
@@ -128,12 +130,19 @@ public class RestToolInvoker implements ToolInvoker {
                 descriptor.getHttpMethod(), url, requestBody, contentType, requestHeaders);
 
         // 6. Map HTTP response to ToolResult
+        String responseText = serializeResponseBody(response.getBody());
+        Map<String, Object> structuredContent = buildStructuredResponse(response);
         if (response.isSuccess()) {
-            String body = response.getBody();
-            return ToolResult.text(serializeResponseBody(body));
+            return ToolResult.of(Collections.singletonList(
+                    ContentItem.text(responseText, response.getContentType())),
+                    false,
+                    structuredContent);
         } else {
-            String errorMsg = "HTTP " + response.getStatusCode() + ": " + response.getBody();
-            return ToolResult.error(errorMsg);
+            String errorMsg = "HTTP " + response.getStatusCode() + ": " + responseText;
+            return ToolResult.of(Collections.singletonList(
+                    ContentItem.text(errorMsg, response.getContentType())),
+                    true,
+                    structuredContent);
         }
     }
 
@@ -152,6 +161,31 @@ public class RestToolInvoker implements ToolInvoker {
         try {
             JsonElement parsed = JsonParser.parseString(body);
             return GSON.toJson(parsed);
+        } catch (Exception e) {
+            return body;
+        }
+    }
+
+    private Map<String, Object> buildStructuredResponse(SimpleHttpClient.HttpResponse response) {
+        Map<String, Object> structured = new LinkedHashMap<String, Object>();
+        structured.put("statusCode", response.getStatusCode());
+        if (response.getContentType() != null) {
+            structured.put("contentType", response.getContentType());
+        }
+        if (!response.getHeaders().isEmpty()) {
+            structured.put("headers", response.getHeaders());
+        }
+        structured.put("body", parseResponseBody(response.getBody()));
+        return structured;
+    }
+
+    private Object parseResponseBody(String body) {
+        if (body == null || body.isEmpty()) {
+            return "";
+        }
+        try {
+            JsonElement parsed = JsonParser.parseString(body);
+            return GSON.fromJson(parsed, Object.class);
         } catch (Exception e) {
             return body;
         }

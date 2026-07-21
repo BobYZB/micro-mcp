@@ -8,6 +8,9 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -85,11 +88,26 @@ public class SimpleHttpClient {
                 }
             }
 
-            return new HttpResponse(statusCode, sb.toString().trim());
+            return new HttpResponse(statusCode, sb.toString().trim(),
+                    conn.getContentType(), sanitizeHeaders(conn.getHeaderFields()));
         } catch (Exception e) {
             log.error("HTTP {} {} failed: {}", method, url, e.getMessage());
-            return new HttpResponse(-1, e.getMessage());
+            return new HttpResponse(-1, e.getMessage(), null,
+                    Collections.<String, List<String>>emptyMap());
         }
+    }
+
+    private Map<String, List<String>> sanitizeHeaders(Map<String, List<String>> headers) {
+        if (headers == null || headers.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<String, List<String>> sanitized = new LinkedHashMap<String, List<String>>();
+        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+            if (entry.getKey() != null) {
+                sanitized.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return sanitized;
     }
 
     /**
@@ -98,10 +116,21 @@ public class SimpleHttpClient {
     public static final class HttpResponse {
         private final int statusCode;
         private final String body;
+        private final String contentType;
+        private final Map<String, List<String>> headers;
 
         public HttpResponse(int statusCode, String body) {
+            this(statusCode, body, null, Collections.<String, List<String>>emptyMap());
+        }
+
+        public HttpResponse(int statusCode, String body, String contentType,
+                            Map<String, List<String>> headers) {
             this.statusCode = statusCode;
             this.body = body;
+            this.contentType = contentType;
+            this.headers = headers == null
+                    ? Collections.<String, List<String>>emptyMap()
+                    : Collections.unmodifiableMap(new LinkedHashMap<String, List<String>>(headers));
         }
 
         public int getStatusCode() {
@@ -110,6 +139,14 @@ public class SimpleHttpClient {
 
         public String getBody() {
             return body;
+        }
+
+        public String getContentType() {
+            return contentType;
+        }
+
+        public Map<String, List<String>> getHeaders() {
+            return headers;
         }
 
         public boolean isSuccess() {
