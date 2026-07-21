@@ -6,6 +6,7 @@ import io.micromcp.core.annotation.McpToolSource;
 import io.micromcp.server.McpServer;
 import io.micromcp.transport.McpTransport;
 import io.micromcp.transport.MessageHandler;
+import io.micromcp.transport.TransportConfig;
 import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
@@ -77,6 +78,41 @@ public class MicroMcpTest {
                 .build();
 
         assertNotNull(server);
+    }
+
+    @Test
+    public void testBuildWithTransportByType() {
+        TransportConfig config = new TransportConfig();
+        config.setHost("127.0.0.1");
+        config.setPort(0);
+
+        McpServer server = MicroMcp.builder()
+                .transport("sse", config)
+                .build();
+
+        assertNotNull(server);
+    }
+
+    @Test
+    public void testBuildWithStreamableHttpTransportByType() {
+        TransportConfig config = new TransportConfig();
+        config.setHost("127.0.0.1");
+        config.setPort(0);
+
+        McpServer server = MicroMcp.builder()
+                .transport("streamable-http", config)
+                .build();
+
+        assertNotNull(server);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testBuildWithUnknownTransportTypeThrows() {
+        TransportConfig config = new TransportConfig();
+
+        MicroMcp.builder()
+                .transport("websocket", config)
+                .build();
     }
 
     private static final class StubTransport implements McpTransport {

@@ -1,6 +1,7 @@
 package io.micromcp.server;
 
 import io.micromcp.adapter.AdapterConfig;
+import io.micromcp.adapter.AdapterRegistry;
 import io.micromcp.adapter.ProtocolAdapter;
 import io.micromcp.adapter.rest.RestProtocolAdapter;
 import io.micromcp.core.DefaultMcpRegistry;
@@ -11,6 +12,8 @@ import io.micromcp.protocol.McpProtocolHandler;
 import io.micromcp.scanner.ClassScanner;
 import io.micromcp.scanner.ScanResult;
 import io.micromcp.transport.McpTransport;
+import io.micromcp.transport.TransportConfig;
+import io.micromcp.transport.TransportRegistry;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -36,6 +39,29 @@ public class McpServerBuilder {
 
     public McpServerBuilder transport(McpTransport transport) {
         this.transport = transport;
+        return this;
+    }
+
+    /**
+     * Select a transport by type using the SPI registry.
+     *
+     * @param type   the transport type identifier (e.g. "sse", "stdio", "streamable-http")
+     * @param config transport configuration; the type field is overwritten with {@code type}
+     */
+    public McpServerBuilder transport(String type, TransportConfig config) {
+        if (type == null || type.trim().isEmpty()) {
+            throw new IllegalArgumentException("transport type cannot be null or empty");
+        }
+        if (config == null) {
+            throw new IllegalArgumentException("TransportConfig cannot be null");
+        }
+        TransportConfig effective = new TransportConfig();
+        effective.setType(type);
+        effective.setHost(config.getHost());
+        effective.setPort(config.getPort());
+        effective.setBasePath(config.getBasePath());
+        effective.setSecurity(config.getSecurity());
+        this.transport = TransportRegistry.create(effective);
         return this;
     }
 
@@ -123,13 +149,21 @@ public class McpServerBuilder {
             throw new IllegalStateException("Package scanning requires restAdapter(...) configuration");
         }
 
-        RestProtocolAdapter restAdapter = new RestProtocolAdapter(restAdapterConfig);
-        adapters.add(restAdapter);
+        ProtocolAdapter adapter = AdapterRegistry.create("rest", restAdapterConfig);
+        adapters.add(adapter);
+
+        RestProtocolAdapter restAdapter = null;
+        if (adapter instanceof RestProtocolAdapter) {
+            restAdapter = (RestProtocolAdapter) adapter;
+        } else if (!openApiSpecs.isEmpty()) {
+            throw new IllegalStateException(
+                    "OpenAPI specs require a REST adapter, but got: " + adapter.getProtocol());
+        }
 
         for (String basePackage : packages) {
             try {
                 ScanResult result = classScanner.scan(basePackage);
-                List<ToolDefinition> tools = restAdapter.discoverTools(result.getToolClasses());
+                List<ToolDefinition> tools = adapter.discoverTools(result.getToolClasses());
                 for (ToolDefinition tool : tools) {
                     registry.registerTool(tool);
                 }

@@ -7,9 +7,8 @@ import io.micromcp.server.McpServerBuilder;
 import io.micromcp.transport.McpTransport;
 import io.micromcp.transport.SecurityConfig;
 import io.micromcp.transport.TransportConfig;
-import io.micromcp.transport.sse.SseTransport;
+import io.micromcp.transport.TransportRegistry;
 import io.micromcp.transport.stdio.StdioTransport;
-import io.micromcp.transport.streamablehttp.StreamableHttpTransport;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -61,6 +60,30 @@ public final class MicroMcp {
             return this;
         }
 
+        /**
+         * Select a transport by type using the SPI registry.
+         *
+         * @param type   the transport type identifier (e.g. "sse", "stdio", "streamable-http")
+         * @param config transport configuration; the type field is overwritten with {@code type}
+         */
+        public Builder transport(String type, TransportConfig config) {
+            if (type == null || type.trim().isEmpty()) {
+                throw new IllegalArgumentException("transport type cannot be null or empty");
+            }
+            if (config == null) {
+                throw new IllegalArgumentException("TransportConfig cannot be null");
+            }
+            TransportConfig effective = new TransportConfig();
+            effective.setType(type);
+            effective.setHost(config.getHost());
+            effective.setPort(config.getPort());
+            effective.setBasePath(config.getBasePath());
+            applySecurity(effective);
+            this.managedTransportConfig = effective;
+            this.transport = TransportRegistry.create(effective);
+            return this;
+        }
+
         public Builder sseTransport(String host, int port) {
             TransportConfig config = new TransportConfig();
             config.setType("sse");
@@ -68,7 +91,7 @@ public final class MicroMcp {
             config.setPort(port);
             applySecurity(config);
             this.managedTransportConfig = config;
-            this.transport = new SseTransport(config);
+            this.transport = TransportRegistry.create(config);
             return this;
         }
 
@@ -80,7 +103,7 @@ public final class MicroMcp {
             config.setBasePath(basePath);
             applySecurity(config);
             this.managedTransportConfig = config;
-            this.transport = new SseTransport(config);
+            this.transport = TransportRegistry.create(config);
             return this;
         }
 
@@ -91,7 +114,7 @@ public final class MicroMcp {
             config.setPort(port);
             applySecurity(config);
             this.managedTransportConfig = config;
-            this.transport = new StreamableHttpTransport(config);
+            this.transport = TransportRegistry.create(config);
             return this;
         }
 
@@ -103,12 +126,14 @@ public final class MicroMcp {
             config.setBasePath(basePath);
             applySecurity(config);
             this.managedTransportConfig = config;
-            this.transport = new StreamableHttpTransport(config);
+            this.transport = TransportRegistry.create(config);
             return this;
         }
 
         public Builder stdioTransport() {
-            this.transport = new StdioTransport();
+            TransportConfig config = new TransportConfig();
+            config.setType("stdio");
+            this.transport = TransportRegistry.create(config);
             this.managedTransportConfig = null;
             return this;
         }

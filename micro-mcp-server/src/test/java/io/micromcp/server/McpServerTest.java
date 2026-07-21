@@ -11,6 +11,8 @@ import io.micromcp.transport.MessageContext;
 import io.micromcp.transport.MessageHandler;
 import io.micromcp.transport.TransportConfig;
 import io.micromcp.transport.sse.SseTransport;
+import io.micromcp.transport.stdio.StdioTransport;
+import io.micromcp.transport.streamablehttp.StreamableHttpTransport;
 import org.junit.After;
 import org.junit.Test;
 
@@ -304,6 +306,75 @@ public class McpServerTest {
 
         server.stop();
         assertFalse(server.isRunning());
+    }
+
+    @Test
+    public void testBuilderSelectsSseTransportByType() throws Exception {
+        int port = findFreePort();
+        TransportConfig config = new TransportConfig();
+        config.setPort(port);
+        config.setHost("127.0.0.1");
+
+        server = McpServer.builder()
+                .transport("sse", config)
+                .build();
+        server.start();
+
+        assertTrue(server.isRunning());
+        server.stop();
+    }
+
+    @Test
+    public void testBuilderSelectsStreamableHttpTransportByType() throws Exception {
+        int port = findFreePort();
+        TransportConfig config = new TransportConfig();
+        config.setPort(port);
+        config.setHost("127.0.0.1");
+
+        server = McpServer.builder()
+                .transport("streamable-http", config)
+                .build();
+        server.start();
+
+        assertTrue(server.isRunning());
+        server.stop();
+    }
+
+    @Test
+    public void testBuilderSelectsStdioTransportByType() throws Exception {
+        TransportConfig config = new TransportConfig();
+
+        server = McpServer.builder()
+                .transport("stdio", config)
+                .build();
+
+        assertNotNull(server);
+    }
+
+    @Test
+    public void testBuilderTransportByTypeIsCaseInsensitive() throws Exception {
+        int port = findFreePort();
+        TransportConfig config = new TransportConfig();
+        config.setPort(port);
+        config.setHost("127.0.0.1");
+
+        server = McpServer.builder()
+                .transport("SSE", config)
+                .build();
+        server.start();
+
+        assertTrue(server.isRunning());
+        server.stop();
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testBuilderRejectsUnknownTransportType() {
+        TransportConfig config = new TransportConfig();
+        config.setType("websocket");
+
+        McpServer.builder()
+                .transport("websocket", config)
+                .build();
     }
 
     // --- Helpers ---

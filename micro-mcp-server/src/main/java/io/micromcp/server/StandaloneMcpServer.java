@@ -5,9 +5,7 @@ import io.micromcp.config.McpConfigLoader;
 import io.micromcp.config.McpServerConfig;
 import io.micromcp.transport.SecurityConfig;
 import io.micromcp.transport.TransportConfig;
-import io.micromcp.transport.sse.SseTransport;
-import io.micromcp.transport.stdio.StdioTransport;
-import io.micromcp.transport.streamablehttp.StreamableHttpTransport;
+import io.micromcp.transport.TransportRegistry;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -62,12 +60,6 @@ public final class StandaloneMcpServer {
         securityConfig.setAllowedOrigins(config.getSecurity().getAllowedOrigins());
         transportConfig.setSecurity(securityConfig);
 
-        if (!"sse".equalsIgnoreCase(transportConfig.getType())
-                && !"streamable-http".equalsIgnoreCase(transportConfig.getType())
-                && !"stdio".equalsIgnoreCase(transportConfig.getType())) {
-            throw new IllegalArgumentException("Unsupported standalone transport: " + transportConfig.getType());
-        }
-
         AdapterConfig adapterConfig = new AdapterConfig();
         adapterConfig.setBaseUrl(config.getRest().getBaseUrl());
         adapterConfig.setConnectTimeout(config.getRest().getConnectTimeout());
@@ -77,7 +69,7 @@ public final class StandaloneMcpServer {
         McpServerBuilder builder = McpServer.builder()
                 .serverName(config.getServer().getName())
                 .serverVersion(config.getServer().getVersion())
-                .transport(createTransport(transportConfig))
+                .transport(TransportRegistry.create(transportConfig))
                 .restAdapter(adapterConfig);
 
         for (String scanPackage : config.getRest().getScanPackages()) {
@@ -94,15 +86,5 @@ public final class StandaloneMcpServer {
         }
 
         return builder.build();
-    }
-
-    private static io.micromcp.transport.McpTransport createTransport(TransportConfig config) {
-        if ("stdio".equalsIgnoreCase(config.getType())) {
-            return new StdioTransport();
-        }
-        if ("streamable-http".equalsIgnoreCase(config.getType())) {
-            return new StreamableHttpTransport(config);
-        }
-        return new SseTransport(config);
     }
 }
