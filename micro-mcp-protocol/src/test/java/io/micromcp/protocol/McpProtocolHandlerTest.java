@@ -2,6 +2,7 @@ package io.micromcp.protocol;
 
 import io.micromcp.core.DefaultMcpRegistry;
 import io.micromcp.core.InvocationContext;
+import io.micromcp.core.JsonSchema;
 import io.micromcp.core.McpRegistry;
 import io.micromcp.core.PromptArgument;
 import io.micromcp.core.PromptDefinition;
@@ -14,6 +15,7 @@ import io.micromcp.core.ToolResult;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -279,6 +281,39 @@ public class McpProtocolHandlerTest {
         Map<?, ?> toolEntry = (Map<?, ?>) tools.get(0);
         assertEquals("Echoes input back", toolEntry.get("description"));
         assertTrue(toolEntry.containsKey("inputSchema"));
+    }
+
+    @Test
+    public void testToolsListSerializesCompleteInputSchema() {
+        JsonSchema schema = JsonSchema.object()
+                .property("status", JsonSchema.enumOf(Arrays.asList("new", "done"), "Status")
+                        .withDefaultValue("new"))
+                .property("ids", JsonSchema.array(JsonSchema.integer("ID"), "IDs"))
+                .required("status")
+                .build();
+        ToolDefinition tool = ToolDefinition.builder()
+                .name("search")
+                .description("Search")
+                .inputSchema(schema)
+                .invoker((args, ctx) -> ToolResult.text("ok"))
+                .build();
+        registry.registerTool(tool);
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "tools/list", null));
+
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        List<?> tools = (List<?>) resultMap.get("tools");
+        Map<?, ?> toolEntry = (Map<?, ?>) tools.get(0);
+        Map<?, ?> inputSchema = (Map<?, ?>) toolEntry.get("inputSchema");
+        Map<?, ?> properties = (Map<?, ?>) inputSchema.get("properties");
+        Map<?, ?> status = (Map<?, ?>) properties.get("status");
+        Map<?, ?> ids = (Map<?, ?>) properties.get("ids");
+        assertEquals("object", inputSchema.get("type"));
+        assertEquals(Arrays.asList("status"), inputSchema.get("required"));
+        assertEquals(Arrays.asList("new", "done"), status.get("enum"));
+        assertEquals("new", status.get("default"));
+        assertEquals("array", ids.get("type"));
+        assertEquals("integer", ((Map<?, ?>) ids.get("items")).get("type"));
     }
 
     // --- tools/call handler ---

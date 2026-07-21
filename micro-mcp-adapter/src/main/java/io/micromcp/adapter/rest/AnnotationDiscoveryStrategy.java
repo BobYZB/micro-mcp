@@ -1,6 +1,7 @@
 package io.micromcp.adapter.rest;
 
 import io.micromcp.adapter.AdapterConfig;
+import io.micromcp.core.JsonSchema;
 import io.micromcp.core.ToolDefinition;
 import io.micromcp.core.annotation.McpExpose;
 import io.micromcp.core.annotation.McpIgnore;
@@ -11,7 +12,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.lang.annotation.Annotation;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -96,6 +99,7 @@ public class AnnotationDiscoveryStrategy {
         return ToolDefinition.builder()
                 .name(toolName)
                 .description(toolAnnotation.description())
+                .inputSchema(RestInputSchemaBuilder.build(parameters, requestBody))
                 .invoker(invoker)
                 .build();
     }
@@ -116,6 +120,9 @@ public class AnnotationDiscoveryStrategy {
                         .required(resolveRequired(mcpParam, restParam))
                         .description(mcpParam.description().isEmpty() ? null : mcpParam.description())
                         .defaultValue(resolveDefaultValue(mcpParam, restParam))
+                        .schema(schemaForJavaType(paramTypes[i],
+                                mcpParam.description().isEmpty() ? null : mcpParam.description(),
+                                new HashSet<Class<?>>()))
                         .build();
                 parameters.add(param);
             }
@@ -135,13 +142,16 @@ public class AnnotationDiscoveryStrategy {
 
     private RestRequestBody buildRequestBody(Method method) {
         Annotation[][] paramAnnotations = method.getParameterAnnotations();
-        for (Annotation[] annotations : paramAnnotations) {
+        Class<?>[] paramTypes = method.getParameterTypes();
+        for (int i = 0; i < paramAnnotations.length; i++) {
+            Annotation[] annotations = paramAnnotations[i];
             Annotation requestBody = findAnnotationBySimpleName(annotations, "RequestBody");
             if (requestBody != null) {
                 RestRequestBody body = new RestRequestBody();
                 body.setContentType("application/json");
                 body.setRequired(resolveBooleanAttribute(requestBody, "required", true));
                 body.setFlatten(true);
+                body.setSchema(schemaForJavaType(paramTypes[i], null, new HashSet<Class<?>>()));
                 return body;
             }
         }
@@ -334,11 +344,68 @@ public class AnnotationDiscoveryStrategy {
 
     private String javaTypeToSchemaType(Class<?> type) {
         if (type == String.class) return "string";
+        if (type.isEnum()) return "string";
         if (type == int.class || type == Integer.class
                 || type == long.class || type == Long.class) return "integer";
         if (type == boolean.class || type == Boolean.class) return "boolean";
         if (type == double.class || type == Double.class
                 || type == float.class || type == Float.class) return "number";
-        return "string";
+        if (type.isArray() || java.util.Collection.class.isAssignableFrom(type)) return "array";
+        if (java.util.Map.class.isAssignableFrom(type) || type == Object.class) return "object";
+        return "object";
     }
+
+    private JsonSchema schemaForJavaType(Class<?> type, String description, Set<Class<?>> seen) {
+        if (type == String.class || type == Character.class || type == char.class) {
+            return JsonSchema.string(description);
+        }
+        if (type.isEnum()) {
+            Object[] constants = type.getEnumConstants();
+            List<String> values = new ArrayList<String>(constants.length);
+            for (Object constant : constants) {
+                values.add(((Enum<?>) constant).name());
+            }
+            return JsonSchema.enumOf(values, description);
+        }
+        if (type == int.class || type == Integer.class
+                || type == long.class || type == Long.class
+                || type == short.class || type == Short.class
+                || type == byte.class || type == Byte.class) {
+            return JsonSchema.integer(description);
+        }
+        if (type == boolean.class || type == Boolean.class) {
+            return JsonSchema.bool(description);
+        }
+        if (type == double.class || type == Double.class
+                || type == float.class || type == Float.class) {
+            return JsonSchema.number(description);
+        }
+        if (type.isArray()) {
+            return JsonSchema.array(schemaForJavaType(type.getComponentType(), null, seen), description);
+        }
+        if (java.util.Collection.class.isAssignableFrom(type)) {
+            return JsonSchema.array(JsonSchema.string(null), description);
+        }
+        if (type == Object.class || java.util.Map.class.isAssignableFrom(type)) {
+            return JsonSchema.object().description(description).build();
+        }
+        if (seen.contains(type)) {
+            return JsonSchema.object().description(description).build();
+        }
+
+        seen.add(type);
+        JsonSchema.ObjectBuilder builder = JsonSchema.object().description(description);
+        for (Field field : type.getDeclaredFields()) {
+            int modifiers = field.getModifiers();
+            if (field.isSynthetic()
+                    || Modifier.isStatic(modifiers)
+                    || Modifier.isTransient(modifiers)) {
+                continue;
+            }
+            builder.property(field.getName(), schemaForJavaType(field.getType(), null, seen));
+        }
+        seen.remove(type);
+        return builder.build();
+    }
+
 }

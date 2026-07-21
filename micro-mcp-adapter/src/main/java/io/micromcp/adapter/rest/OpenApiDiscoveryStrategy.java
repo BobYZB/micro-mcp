@@ -4,12 +4,15 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.micromcp.adapter.AdapterConfig;
+import io.micromcp.core.JsonSchema;
 import io.micromcp.core.ToolDefinition;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Discovers REST-backed MCP tools from JSON OpenAPI 3.x or Swagger 2.0 specs.
@@ -33,26 +36,26 @@ public class OpenApiDiscoveryStrategy {
                 continue;
             }
             JsonObject pathItem = pathEntry.getValue().getAsJsonObject();
-            List<RestParameter> sharedParameters = parseParameters(arrayLike(pathItem.get("parameters")));
+            List<RestParameter> sharedParameters = parseParameters(arrayLike(pathItem.get("parameters")), root);
             for (Map.Entry<String, JsonElement> operationEntry : pathItem.entrySet()) {
                 String httpMethod = operationEntry.getKey().toUpperCase(Locale.ROOT);
                 if (!isHttpMethod(httpMethod) || !operationEntry.getValue().isJsonObject()) {
                     continue;
                 }
                 JsonObject operation = operationEntry.getValue().getAsJsonObject();
-                tools.add(buildTool(pathEntry.getKey(), httpMethod, operation, sharedParameters, config));
+                tools.add(buildTool(pathEntry.getKey(), httpMethod, operation, sharedParameters, root, config));
             }
         }
         return tools;
     }
 
     private ToolDefinition buildTool(String path, String httpMethod, JsonObject operation,
-                                     List<RestParameter> sharedParameters, AdapterConfig config) {
+                                     List<RestParameter> sharedParameters, JsonObject root, AdapterConfig config) {
         List<RestParameter> parameters = new ArrayList<RestParameter>(sharedParameters);
-        parameters.addAll(parseParameters(arrayLike(operation.get("parameters"))));
+        parameters.addAll(parseParameters(arrayLike(operation.get("parameters")), root));
 
-        RestRequestBody requestBody = parseOpenApiRequestBody(operation);
-        RestRequestBody swaggerBody = parseSwaggerBody(operation);
+        RestRequestBody requestBody = parseOpenApiRequestBody(operation, root);
+        RestRequestBody swaggerBody = parseSwaggerBody(operation, root);
         if (requestBody == null) {
             requestBody = swaggerBody;
         }
@@ -78,6 +81,7 @@ public class OpenApiDiscoveryStrategy {
         return ToolDefinition.builder()
                 .name(toolName)
                 .description(description)
+                .inputSchema(RestInputSchemaBuilder.build(parameters, requestBody))
                 .invoker(new RestToolInvoker(descriptor, config))
                 .build();
     }
@@ -99,7 +103,7 @@ public class OpenApiDiscoveryStrategy {
         return values;
     }
 
-    private List<RestParameter> parseParameters(List<JsonObject> parameterObjects) {
+    private List<RestParameter> parseParameters(List<JsonObject> parameterObjects, JsonObject root) {
         List<RestParameter> parameters = new ArrayList<RestParameter>();
         for (JsonObject parameterObject : parameterObjects) {
             String in = string(parameterObject, "in");
@@ -111,19 +115,25 @@ public class OpenApiDiscoveryStrategy {
                 continue;
             }
             JsonObject schema = object(parameterObject, "schema");
+            if (schema == null) {
+                schema = parameterObject;
+            }
+            JsonSchema inputSchema = schemaFromOpenApi(schema, root, string(parameterObject, "description"),
+                    new HashSet<String>());
             parameters.add(RestParameter.builder()
                     .name(name)
-                    .type(schemaType(schema))
+                    .type(inputSchema.getType())
                     .location(parameterLocation(in))
                     .required(booleanValue(parameterObject, "required", false))
                     .description(string(parameterObject, "description"))
                     .defaultValue(defaultValue(parameterObject, schema))
+                    .schema(inputSchema)
                     .build());
         }
         return parameters;
     }
 
-    private RestRequestBody parseOpenApiRequestBody(JsonObject operation) {
+    private RestRequestBody parseOpenApiRequestBody(JsonObject operation, JsonObject root) {
         JsonObject requestBody = object(operation, "requestBody");
         if (requestBody == null) {
             return null;
@@ -139,11 +149,15 @@ public class OpenApiDiscoveryStrategy {
                     ? "application/json"
                     : content.entrySet().iterator().next().getKey();
             body.setContentType(contentType);
+            JsonObject mediaType = object(content, contentType);
+            if (mediaType != null) {
+                body.setSchema(schemaFromOpenApi(object(mediaType, "schema"), root, null, new HashSet<String>()));
+            }
         }
         return body;
     }
 
-    private RestRequestBody parseSwaggerBody(JsonObject operation) {
+    private RestRequestBody parseSwaggerBody(JsonObject operation, JsonObject root) {
         List<JsonObject> parameters = arrayLike(operation.get("parameters"));
         for (JsonObject parameter : parameters) {
             if ("body".equals(string(parameter, "in"))) {
@@ -151,6 +165,8 @@ public class OpenApiDiscoveryStrategy {
                 body.setContentType("application/json");
                 body.setRequired(booleanValue(parameter, "required", false));
                 body.setFlatten(true);
+                body.setSchema(schemaFromOpenApi(object(parameter, "schema"), root,
+                        string(parameter, "description"), new HashSet<String>()));
                 return body;
             }
         }
@@ -164,17 +180,122 @@ public class OpenApiDiscoveryStrategy {
         return ParameterLocation.QUERY;
     }
 
-    private String schemaType(JsonObject schema) {
-        String type = string(schema, "type");
-        return type != null ? type : "string";
-    }
-
     private String defaultValue(JsonObject parameter, JsonObject schema) {
         String value = string(parameter, "default");
         if (value != null) {
             return value;
         }
         return string(schema, "default");
+    }
+
+    private JsonSchema schemaFromOpenApi(JsonObject schema, JsonObject root, String overrideDescription,
+                                         Set<String> seenRefs) {
+        if (schema == null) {
+            return JsonSchema.string(overrideDescription);
+        }
+
+        String ref = string(schema, "$ref");
+        if (ref != null) {
+            if (seenRefs.contains(ref)) {
+                return JsonSchema.object().description(overrideDescription).build();
+            }
+            JsonObject resolved = resolveLocalRef(root, ref);
+            if (resolved != null) {
+                seenRefs.add(ref);
+                JsonSchema resolvedSchema = schemaFromOpenApi(resolved, root, overrideDescription, seenRefs);
+                seenRefs.remove(ref);
+                return applyDefault(resolvedSchema, schema);
+            }
+        }
+
+        String description = overrideDescription != null ? overrideDescription : string(schema, "description");
+        String type = string(schema, "type");
+        if (type == null && object(schema, "properties") != null) {
+            type = "object";
+        }
+        if (type == null && object(schema, "items") != null) {
+            type = "array";
+        }
+        if (type == null) {
+            type = "string";
+        }
+
+        JsonSchema result;
+        if (schema.has("enum") && schema.get("enum").isJsonArray()) {
+            List<String> values = new ArrayList<String>();
+            for (JsonElement value : schema.getAsJsonArray("enum")) {
+                if (!value.isJsonNull()) {
+                    values.add(value.getAsString());
+                }
+            }
+            result = values.isEmpty()
+                    ? RestInputSchemaBuilder.schemaForType(type, description)
+                    : JsonSchema.enumOf(values, description);
+        } else if ("object".equals(type)) {
+            JsonSchema.ObjectBuilder builder = JsonSchema.object().description(description);
+            JsonObject properties = object(schema, "properties");
+            if (properties != null) {
+                for (Map.Entry<String, JsonElement> entry : properties.entrySet()) {
+                    if (entry.getValue().isJsonObject()) {
+                        builder.property(entry.getKey(),
+                                schemaFromOpenApi(entry.getValue().getAsJsonObject(), root, null, seenRefs));
+                    }
+                }
+            }
+            if (schema.has("required") && schema.get("required").isJsonArray()) {
+                for (JsonElement required : schema.getAsJsonArray("required")) {
+                    if (!required.isJsonNull()) {
+                        builder.required(required.getAsString());
+                    }
+                }
+            }
+            result = builder.build();
+        } else if ("array".equals(type)) {
+            JsonSchema items = schemaFromOpenApi(object(schema, "items"), root, null, seenRefs);
+            result = JsonSchema.array(items, description);
+        } else {
+            result = RestInputSchemaBuilder.schemaForType(type, description);
+        }
+
+        return applyDefault(result, schema);
+    }
+
+    private JsonSchema applyDefault(JsonSchema schema, JsonObject source) {
+        Object defaultValue = defaultObject(source == null ? null : source.get("default"));
+        return defaultValue == null ? schema : schema.withDefaultValue(defaultValue);
+    }
+
+    private Object defaultObject(JsonElement element) {
+        if (element == null || element.isJsonNull() || !element.isJsonPrimitive()) {
+            return null;
+        }
+        if (element.getAsJsonPrimitive().isBoolean()) {
+            return Boolean.valueOf(element.getAsBoolean());
+        }
+        if (element.getAsJsonPrimitive().isNumber()) {
+            return element.getAsNumber();
+        }
+        return element.getAsString();
+    }
+
+    private JsonObject resolveLocalRef(JsonObject root, String ref) {
+        if (root == null || ref == null || !ref.startsWith("#/")) {
+            return null;
+        }
+        JsonElement current = root;
+        String[] parts = ref.substring(2).split("/");
+        for (String rawPart : parts) {
+            if (current == null || !current.isJsonObject()) {
+                return null;
+            }
+            String part = rawPart.replace("~1", "/").replace("~0", "~");
+            JsonObject currentObject = current.getAsJsonObject();
+            if (!currentObject.has(part)) {
+                return null;
+            }
+            current = currentObject.get(part);
+        }
+        return current != null && current.isJsonObject() ? current.getAsJsonObject() : null;
     }
 
     private boolean isHttpMethod(String method) {

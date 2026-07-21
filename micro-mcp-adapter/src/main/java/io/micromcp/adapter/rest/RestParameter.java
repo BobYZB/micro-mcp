@@ -1,5 +1,7 @@
 package io.micromcp.adapter.rest;
 
+import io.micromcp.core.JsonSchema;
+
 /**
  * Describes a single parameter of a REST endpoint.
  */
@@ -11,6 +13,7 @@ public class RestParameter {
     private final boolean required;
     private final String defaultValue;
     private final String description;
+    private final JsonSchema schema;
 
     private RestParameter(Builder builder) {
         this.name = builder.name;
@@ -19,6 +22,7 @@ public class RestParameter {
         this.required = builder.required;
         this.defaultValue = builder.defaultValue;
         this.description = builder.description;
+        this.schema = builder.schema;
     }
 
     public static Builder builder() {
@@ -49,6 +53,10 @@ public class RestParameter {
         return description;
     }
 
+    public JsonSchema getSchema() {
+        return schema;
+    }
+
     public static final class Builder {
         private String name;
         private String type;
@@ -56,6 +64,7 @@ public class RestParameter {
         private boolean required = false;
         private String defaultValue;
         private String description;
+        private JsonSchema schema;
 
         private Builder() {
         }
@@ -87,6 +96,11 @@ public class RestParameter {
 
         public Builder description(String description) {
             this.description = description;
+            return this;
+        }
+
+        public Builder schema(JsonSchema schema) {
+            this.schema = schema;
             return this;
         }
 

@@ -35,6 +35,12 @@ public class JsonSchemaTest {
     }
 
     @Test
+    public void testIntegerSchema() {
+        JsonSchema schema = JsonSchema.integer("An integer value");
+        assertEquals("integer", schema.getType());
+    }
+
+    @Test
     public void testBooleanSchema() {
         JsonSchema schema = JsonSchema.bool("A boolean value");
         assertEquals("boolean", schema.getType());
@@ -79,6 +85,14 @@ public class JsonSchemaTest {
         assertNotNull(schema.getEnumValues());
         assertTrue(schema.getEnumValues().contains("ASC"));
         assertTrue(schema.getEnumValues().contains("DESC"));
+    }
+
+    @Test
+    public void testSchemaWithDefaultValue() {
+        JsonSchema schema = JsonSchema.string("Status").withDefaultValue("new");
+
+        assertEquals("new", schema.getDefaultValue());
+        assertEquals("string", schema.getType());
     }
 
     // --- Edge cases ---

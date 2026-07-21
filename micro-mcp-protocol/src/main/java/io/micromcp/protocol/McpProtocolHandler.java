@@ -2,6 +2,7 @@ package io.micromcp.protocol;
 
 import io.micromcp.core.ContentItem;
 import io.micromcp.core.InvocationContext;
+import io.micromcp.core.JsonSchema;
 import io.micromcp.core.McpRegistry;
 import io.micromcp.core.PromptDefinition;
 import io.micromcp.core.PromptMessage;
@@ -226,13 +227,33 @@ public class McpProtocolHandler {
                 schema.put("properties", Collections.emptyMap());
                 return schema;
             }
+            return serializeJsonSchema(def.getInputSchema());
+        }
+
+        private Map<String, Object> serializeJsonSchema(JsonSchema inputSchema) {
             Map<String, Object> schema = new LinkedHashMap<String, Object>();
-            schema.put("type", def.getInputSchema().getType());
-            if (!def.getInputSchema().getProperties().isEmpty()) {
-                schema.put("properties", def.getInputSchema().getProperties());
+            schema.put("type", inputSchema.getType());
+            if (inputSchema.getDescription() != null) {
+                schema.put("description", inputSchema.getDescription());
             }
-            if (!def.getInputSchema().getRequired().isEmpty()) {
-                schema.put("required", def.getInputSchema().getRequired());
+            if (!inputSchema.getProperties().isEmpty()) {
+                Map<String, Object> properties = new LinkedHashMap<String, Object>();
+                for (Map.Entry<String, JsonSchema> property : inputSchema.getProperties().entrySet()) {
+                    properties.put(property.getKey(), serializeJsonSchema(property.getValue()));
+                }
+                schema.put("properties", properties);
+            }
+            if (!inputSchema.getRequired().isEmpty()) {
+                schema.put("required", inputSchema.getRequired());
+            }
+            if (inputSchema.getEnumValues() != null && !inputSchema.getEnumValues().isEmpty()) {
+                schema.put("enum", inputSchema.getEnumValues());
+            }
+            if (inputSchema.getItems() != null) {
+                schema.put("items", serializeJsonSchema(inputSchema.getItems()));
+            }
+            if (inputSchema.getDefaultValue() != null) {
+                schema.put("default", inputSchema.getDefaultValue());
             }
             return schema;
         }

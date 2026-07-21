@@ -17,6 +17,7 @@ public final class JsonSchema {
     private final List<String> required;
     private final List<String> enumValues;
     private final JsonSchema items;
+    private final Object defaultValue;
 
     private JsonSchema(Builder builder) {
         this.type = builder.type;
@@ -31,6 +32,7 @@ public final class JsonSchema {
                 ? null
                 : Collections.unmodifiableList(new ArrayList<String>(builder.enumValues));
         this.items = builder.items;
+        this.defaultValue = builder.defaultValue;
     }
 
     // --- Factory methods ---
@@ -41,6 +43,10 @@ public final class JsonSchema {
 
     public static JsonSchema number(String description) {
         return new Builder("number").description(description).buildInternal();
+    }
+
+    public static JsonSchema integer(String description) {
+        return new Builder("integer").description(description).buildInternal();
     }
 
     public static JsonSchema bool(String description) {
@@ -57,6 +63,12 @@ public final class JsonSchema {
         }
         Builder b = new Builder("string").description(description);
         b.enumValues = new ArrayList<String>(values);
+        return b.buildInternal();
+    }
+
+    public JsonSchema withDefaultValue(Object defaultValue) {
+        Builder b = copyBuilder();
+        b.defaultValue = defaultValue;
         return b.buildInternal();
     }
 
@@ -88,6 +100,21 @@ public final class JsonSchema {
 
     public JsonSchema getItems() {
         return items;
+    }
+
+    public Object getDefaultValue() {
+        return defaultValue;
+    }
+
+    private Builder copyBuilder() {
+        Builder b = new Builder(type);
+        b.description = description;
+        b.properties.putAll(properties);
+        b.required.addAll(required);
+        b.enumValues = enumValues == null ? null : new ArrayList<String>(enumValues);
+        b.items = items;
+        b.defaultValue = defaultValue;
+        return b;
     }
 
     // --- Builder for object type ---
@@ -132,6 +159,7 @@ public final class JsonSchema {
         private final List<String> required = new ArrayList<String>();
         private List<String> enumValues;
         private JsonSchema items;
+        private Object defaultValue;
 
         private Builder(String type) {
             this.type = type;

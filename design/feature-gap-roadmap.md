@@ -44,11 +44,16 @@ operational for the built-in implementations.
 | P0-10 | Completed | Security baseline | Public transports have opt-in controls for bind address, origin validation, bearer auth, and safe defaults. |
 | P0-11 | Completed | SPI factory plugin architecture | `McpTransportFactory` and `ProtocolAdapterFactory` are defined, implemented for all built-in transports and REST adapter, and registered via `META-INF/services`. Server and SDK use `TransportRegistry` / `AdapterRegistry` instead of hard-coded constructors. |
 
+## P1 Status
+
+| ID | Status | Feature | Completion Standard |
+| --- | --- | --- | --- |
+| P1-1 | Completed | Generate complete input schemas for discovered tools. | REST annotation and OpenAPI discovery populate `ToolDefinition.inputSchema`; protocol output serializes recursive JSON Schema fields including properties, required, enum, items, descriptions, and defaults. |
+
 ## P1 Backlog
 
 | ID | Feature |
 | --- | --- |
-| P1-1 | Generate complete input schemas for discovered tools. |
 | P1-2 | Validate required arguments, defaults, and types before invocation. |
 | P1-3 | Map REST requests correctly, including path/query/header/cookie/body parameters. |
 | P1-4 | Use structured JSON serialization for request and response bodies. |

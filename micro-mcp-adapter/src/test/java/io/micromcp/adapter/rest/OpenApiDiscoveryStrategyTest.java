@@ -1,6 +1,7 @@
 package io.micromcp.adapter.rest;
 
 import io.micromcp.adapter.AdapterConfig;
+import io.micromcp.core.JsonSchema;
 import io.micromcp.core.ToolDefinition;
 import org.junit.Test;
 
@@ -104,6 +105,53 @@ public class OpenApiDiscoveryStrategyTest {
         assertNotNull(descriptor.getRequestBody());
         assertTrue(descriptor.getRequestBody().isRequired());
         assertEquals(ParameterLocation.HEADER, parameter(descriptor, "X-Request-Id").getLocation());
+    }
+
+    @Test
+    public void testGeneratesCompleteInputSchemaFromOpenApi() {
+        String spec = "{"
+                + "\"openapi\":\"3.0.3\","
+                + "\"components\":{\"schemas\":{\"CreateUser\":{"
+                + "\"type\":\"object\","
+                + "\"required\":[\"name\"],"
+                + "\"properties\":{"
+                + "\"name\":{\"type\":\"string\",\"description\":\"User name\"},"
+                + "\"age\":{\"type\":\"integer\",\"default\":18},"
+                + "\"roles\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}"
+                + "}"
+                + "}}},"
+                + "\"paths\":{"
+                + "\"/users/{id}\":{"
+                + "\"post\":{"
+                + "\"operationId\":\"updateUser\","
+                + "\"parameters\":["
+                + "{\"name\":\"id\",\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"string\"}},"
+                + "{\"name\":\"mode\",\"in\":\"query\",\"schema\":{\"type\":\"string\",\"enum\":[\"fast\",\"safe\"]}}"
+                + "],"
+                + "\"requestBody\":{"
+                + "\"required\":true,"
+                + "\"content\":{\"application/json\":{\"schema\":{\"$ref\":\"#/components/schemas/CreateUser\"}}}"
+                + "}"
+                + "}"
+                + "}"
+                + "}"
+                + "}";
+
+        List<ToolDefinition> tools = discover(spec);
+
+        JsonSchema schema = tools.get(0).getInputSchema();
+        assertEquals("object", schema.getType());
+        assertEquals("string", schema.getProperties().get("id").getType());
+        assertEquals("string", schema.getProperties().get("mode").getType());
+        assertTrue(schema.getProperties().get("mode").getEnumValues().contains("fast"));
+        assertEquals("string", schema.getProperties().get("name").getType());
+        assertEquals("User name", schema.getProperties().get("name").getDescription());
+        assertEquals("integer", schema.getProperties().get("age").getType());
+        assertEquals(18, ((Number) schema.getProperties().get("age").getDefaultValue()).intValue());
+        assertEquals("array", schema.getProperties().get("roles").getType());
+        assertEquals("string", schema.getProperties().get("roles").getItems().getType());
+        assertTrue(schema.getRequired().contains("id"));
+        assertTrue(schema.getRequired().contains("name"));
     }
 
     private List<ToolDefinition> discover(String spec) {

@@ -6,6 +6,7 @@ import io.micromcp.core.annotation.McpTool;
 import io.micromcp.core.annotation.McpParam;
 import io.micromcp.core.annotation.McpToolSource;
 import io.micromcp.adapter.AdapterConfig;
+import io.micromcp.core.JsonSchema;
 import io.micromcp.core.ToolDefinition;
 import org.junit.Test;
 
@@ -224,6 +225,24 @@ public class AnnotationDiscoveryStrategyTest {
     }
 
     @Test
+    public void testDiscoveredToolHasCompleteInputSchema() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(OrderService.class), config);
+
+        JsonSchema schema = findTool(tools, "orders_create").getInputSchema();
+        assertNotNull(schema);
+        assertEquals("object", schema.getType());
+        assertEquals("string", schema.getProperties().get("item").getType());
+        assertEquals("Item name", schema.getProperties().get("item").getDescription());
+        assertEquals("integer", schema.getProperties().get("quantity").getType());
+        assertTrue(schema.getRequired().contains("item"));
+        assertFalse(schema.getRequired().contains("quantity"));
+    }
+
+    @Test
     public void testPlainClassProducesNoTools() {
         AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
         AdapterConfig config = new AdapterConfig();
@@ -309,6 +328,21 @@ public class AnnotationDiscoveryStrategyTest {
         assertEquals(ParameterLocation.PATH, parameter(descriptor, "id").getLocation());
         assertEquals(ParameterLocation.QUERY, parameter(descriptor, "status").getLocation());
         assertEquals("new", parameter(descriptor, "status").getDefaultValue());
+    }
+
+    @Test
+    public void testSpringDefaultsAppearInInputSchema() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(SpringStyleController.class), config);
+
+        JsonSchema statusSchema = findTool(tools, "orders_update")
+                .getInputSchema()
+                .getProperties()
+                .get("status");
+        assertEquals("new", statusSchema.getDefaultValue());
     }
 
     @Test
