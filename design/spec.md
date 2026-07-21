@@ -17,9 +17,9 @@ micro-mcp 是一个 Java 框架，将微服务接口以零代码方式注册为 
 |---|---|---|
 | gson | 2.10.1 | JSON 解析 |
 | slf4j-api | 1.7.36 | 日志门面 |
-| Java-WebSocket | 1.5.4 | WebSocket 传输 |
-| snakeyaml | 1.33 | YAML 配置解析 |
-| JDK com.sun.net.httpserver | 内置 | SSE 的 HTTP 服务器 |
+| Java-WebSocket | 1.5.4 | WebSocket 传输（计划支持） |
+| snakeyaml | 1.33 | YAML 配置解析（计划支持） |
+| JDK com.sun.net.httpserver | 内置 | SSE / Streamable HTTP 的 HTTP 服务器 |
 
 ---
 
@@ -292,7 +292,7 @@ AuthenticationFilter (order=100)
 
 **功能点**:
 
-- FR-010.1: `McpServerConfig` — 根配置 POJO，包含 ServerConfig、TransportConfig、ScannerConfig、SecurityConfig、AdapterConfig 等嵌套类
+- FR-010.1: `McpServerConfig` — 根配置 POJO，包含 `Server`、`Transport`、`RestAdapter`、`Security` 等嵌套类
 - FR-010.2: `McpConfigLoader` — 加载引擎，支持 properties / JSON + 反射式系统属性覆盖
 
 **配置加载优先级**（高覆盖低）:

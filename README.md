@@ -325,8 +325,12 @@ public class McpServer implements Lifecycle {
 ### McpServerBuilder — 流式构建
 
 ```java
+TransportConfig transportConfig = new TransportConfig();
+transportConfig.setHost("127.0.0.1");
+transportConfig.setPort(8080);
+
 McpServer server = McpServer.builder()
-    .transport("sse", TransportConfig.builder().host("127.0.0.1").port(8080).build())
+    .transport("sse", transportConfig)
     .restAdapter(config)
     .scanPackage("com.example.api")
     .build();

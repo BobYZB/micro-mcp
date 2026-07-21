@@ -410,35 +410,41 @@ public enum RateLimitKeyStrategy {
 
 ```java
 public class McpServerConfig {
-    private ServerConfig server;
-    private TransportConfig transport;
-    private ScannerConfig scanner;
-    private SecurityConfig security;
-    private List<AdapterConfig> adapters;
+    private Server server;
+    private Transport transport;
+    private RestAdapter rest;
+    private Security security;
 }
 
-public class ServerConfig {
-    private String name;       // 服务器名称
-    private String version;    // 版本号
+public class Server {
+    private String name = "micro-mcp";    // 服务器名称
+    private String version = "1.0.0";     // 版本号
 }
 
-public class ScannerConfig {
-    private List<String> basePackages;  // 扫描基础包
-    private boolean recursive;          // 是否递归扫描
+public class Transport {
+    private String type = "sse";          // "sse", "streamable-http", "stdio"
+    private String host = "127.0.0.1";    // 绑定地址
+    private int port = 8080;              // 监听端口
+    private String basePath = "/mcp";     // 基础路径
 }
 
-public class SecurityConfig {
-    private boolean enabled;
-    private AuthConfig auth;
-    private RateLimitConfig rateLimit;
+public class RestAdapter {
+    private String baseUrl = "";          // REST 服务基础 URL
+    private List<String> scanPackages;    // 扫描包路径
+    private String openApiFile = "";      // OpenAPI 文件路径
+    private Map<String, String> defaultHeaders;
+    private int connectTimeout = 5000;    // 连接超时（毫秒）
+    private int readTimeout = 30000;      // 读取超时（毫秒）
 }
 
-public class AuthConfig {
-    private String type;       // "apikey", "jwt"
-    private String secret;     // JWT 密钥
-    private String keyStore;   // API Key 存储路径
+public class Security {
+    private boolean enabled = false;
+    private String bearerToken = "";
+    private List<String> allowedOrigins = new ArrayList<String>();
 }
 ```
+
+> 注：`io.micromcp.transport.SecurityConfig` 与上述 `McpServerConfig.Security` 字段对应，由 `StandaloneMcpServer` 在构建 `TransportConfig` 时转换使用。未来完整安全模块（`micro-mcp-security`）将引入独立的 `AuthConfig`、`RateLimitConfig` 等结构。
 
 ### 2.7 扫描器数据结构 (`io.micromcp.scanner`)
 
@@ -656,12 +662,18 @@ public interface FilterChain {
 #### McpConfigLoader — 配置加载器
 
 ```java
-public class McpConfigLoader {
-    McpServerConfig load(String configPath);
-    McpServerConfig loadFromClasspath();
-    McpServerConfig loadWithOverrides(McpServerConfig base, Properties systemProperties);
+public final class McpConfigLoader {
+    static McpServerConfig load(String path) throws IOException;
+    static McpServerConfig fromPropertiesFile(String path) throws IOException;
+    static McpServerConfig fromProperties(InputStream input) throws IOException;
+    static McpServerConfig fromProperties(Properties properties);
+    static McpServerConfig fromJsonFile(String path) throws IOException;
+    static McpServerConfig fromJson(InputStream input) throws IOException;
 }
 ```
+
+- `load(String)` 根据文件扩展名自动选择 properties 或 JSON 解析。
+- 系统属性覆盖当前未实现，计划后续补充。
 
 ### 3.7 扫描器接口 (`io.micromcp.scanner`)
 
