@@ -1,7 +1,9 @@
 package io.micromcp.adapter.rest;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
 import io.micromcp.adapter.AdapterConfig;
-import io.micromcp.core.ContentItem;
 import io.micromcp.core.InvocationContext;
 import io.micromcp.core.ToolInvocationException;
 import io.micromcp.core.ToolInvoker;
@@ -9,7 +11,6 @@ import io.micromcp.core.ToolResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.net.URLEncoder;
@@ -20,6 +21,7 @@ import java.net.URLEncoder;
 public class RestToolInvoker implements ToolInvoker {
 
     private static final Logger log = LoggerFactory.getLogger(RestToolInvoker.class);
+    private static final Gson GSON = new Gson();
 
     private final RestEndpointDescriptor descriptor;
     private final SimpleHttpClient httpClient;
@@ -44,7 +46,7 @@ public class RestToolInvoker implements ToolInvoker {
 
         // 1. Build path — substitute PATH parameters
         String path = descriptor.getPath();
-        Map<String, Object> remainingArgs = new HashMap<String, Object>(arguments);
+        Map<String, Object> remainingArgs = new LinkedHashMap<String, Object>(arguments);
         Map<String, String> requestHeaders = new LinkedHashMap<String, String>();
         StringBuilder cookieHeader = new StringBuilder();
 
@@ -128,7 +130,7 @@ public class RestToolInvoker implements ToolInvoker {
         // 6. Map HTTP response to ToolResult
         if (response.isSuccess()) {
             String body = response.getBody();
-            return ToolResult.text(body != null ? body : "");
+            return ToolResult.text(serializeResponseBody(body));
         } else {
             String errorMsg = "HTTP " + response.getStatusCode() + ": " + response.getBody();
             return ToolResult.error(errorMsg);
@@ -136,36 +138,23 @@ public class RestToolInvoker implements ToolInvoker {
     }
 
     private String buildJsonBody(Map<String, Object> args) {
-        if (args.isEmpty()) {
-            return "{}";
-        }
-        StringBuilder sb = new StringBuilder("{");
-        boolean first = true;
-        for (Map.Entry<String, Object> entry : args.entrySet()) {
-            if (!first) sb.append(",");
-            sb.append("\"").append(entry.getKey()).append("\":");
-            Object val = entry.getValue();
-            if (val instanceof String) {
-                sb.append("\"").append(val).append("\"");
-            } else {
-                sb.append(val);
-            }
-            first = false;
-        }
-        sb.append("}");
-        return sb.toString();
+        return GSON.toJson(args);
     }
 
     private String buildJsonValue(Object value) {
-        if (value instanceof Map) {
-            @SuppressWarnings("unchecked")
-            Map<String, Object> mapValue = (Map<String, Object>) value;
-            return buildJsonBody(mapValue);
+        return GSON.toJson(value);
+    }
+
+    private String serializeResponseBody(String body) {
+        if (body == null || body.isEmpty()) {
+            return "";
         }
-        if (value instanceof String) {
-            return "\"" + value + "\"";
+        try {
+            JsonElement parsed = JsonParser.parseString(body);
+            return GSON.toJson(parsed);
+        } catch (Exception e) {
+            return body;
         }
-        return String.valueOf(value);
     }
 
     private String encodePathSegment(String value) throws ToolInvocationException {

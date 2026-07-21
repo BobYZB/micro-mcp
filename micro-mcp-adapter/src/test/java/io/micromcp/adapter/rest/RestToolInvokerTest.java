@@ -1,5 +1,6 @@
 package io.micromcp.adapter.rest;
 
+import com.google.gson.JsonParser;
 import io.micromcp.adapter.AdapterConfig;
 import io.micromcp.core.InvocationContext;
 import io.micromcp.core.ToolResult;
@@ -7,6 +8,7 @@ import org.junit.Test;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
@@ -280,6 +282,97 @@ public class RestToolInvokerTest {
             assertEquals("trace-1", server.getLastRequestHeader("X-Trace-Id"));
             assertEquals("sid=session-1", server.getLastRequestHeader("Cookie"));
             assertEquals("{\"name\":\"Alice\"}", server.getLastRequestBody());
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    public void testInvokerSerializesStructuredJsonRequestBody() throws Exception {
+        MockHttpServer server = new MockHttpServer(200, "ok");
+        server.start();
+        try {
+            RestRequestBody requestBody = new RestRequestBody();
+            requestBody.setFlatten(true);
+
+            RestEndpointDescriptor descriptor = RestEndpointDescriptor.builder()
+                    .httpMethod("POST")
+                    .path("/api/users")
+                    .requestBody(requestBody)
+                    .build();
+
+            AdapterConfig config = new AdapterConfig();
+            config.setBaseUrl("http://127.0.0.1:" + server.getPort());
+
+            Map<String, Object> profile = new LinkedHashMap<String, Object>();
+            profile.put("age", 30);
+            profile.put("active", true);
+            Map<String, Object> args = new LinkedHashMap<String, Object>();
+            args.put("name", "Alice \"A\"");
+            args.put("profile", profile);
+            args.put("tags", java.util.Arrays.asList("admin", "ops"));
+
+            new RestToolInvoker(descriptor, config).invoke(args, InvocationContext.empty());
+
+            assertEquals(
+                    JsonParser.parseString("{\"name\":\"Alice \\\"A\\\"\",\"profile\":{\"age\":30,\"active\":true},\"tags\":[\"admin\",\"ops\"]}"),
+                    JsonParser.parseString(server.getLastRequestBody()));
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    public void testInvokerSerializesNonFlattenBodyArgument() throws Exception {
+        MockHttpServer server = new MockHttpServer(200, "ok");
+        server.start();
+        try {
+            RestRequestBody requestBody = new RestRequestBody();
+            requestBody.setFlatten(false);
+
+            RestEndpointDescriptor descriptor = RestEndpointDescriptor.builder()
+                    .httpMethod("PUT")
+                    .path("/api/users/42")
+                    .requestBody(requestBody)
+                    .build();
+
+            AdapterConfig config = new AdapterConfig();
+            config.setBaseUrl("http://127.0.0.1:" + server.getPort());
+
+            Map<String, Object> body = new LinkedHashMap<String, Object>();
+            body.put("name", "Alice");
+            body.put("enabled", true);
+            Map<String, Object> args = new LinkedHashMap<String, Object>();
+            args.put("body", body);
+
+            new RestToolInvoker(descriptor, config).invoke(args, InvocationContext.empty());
+
+            assertEquals(
+                    JsonParser.parseString("{\"name\":\"Alice\",\"enabled\":true}"),
+                    JsonParser.parseString(server.getLastRequestBody()));
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    public void testInvokerNormalizesJsonResponseBody() throws Exception {
+        MockHttpServer server = new MockHttpServer(200, "{ \"ok\" : true, \"items\" : [ 1, 2 ] }");
+        server.start();
+        try {
+            RestEndpointDescriptor descriptor = RestEndpointDescriptor.builder()
+                    .httpMethod("GET")
+                    .path("/api/items")
+                    .build();
+
+            AdapterConfig config = new AdapterConfig();
+            config.setBaseUrl("http://127.0.0.1:" + server.getPort());
+
+            ToolResult result = new RestToolInvoker(descriptor, config)
+                    .invoke(Collections.<String, Object>emptyMap(), InvocationContext.empty());
+
+            assertFalse(result.isError());
+            assertEquals("{\"ok\":true,\"items\":[1,2]}", result.getContent().get(0).getText());
         } finally {
             server.stop();
         }
