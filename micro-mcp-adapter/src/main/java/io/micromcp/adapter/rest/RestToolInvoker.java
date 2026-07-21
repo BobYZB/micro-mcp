@@ -10,7 +10,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.net.URLEncoder;
 
 /**
  * Converts an MCP tool invocation into an HTTP request using {@link SimpleHttpClient}.
@@ -43,12 +45,14 @@ public class RestToolInvoker implements ToolInvoker {
         // 1. Build path — substitute PATH parameters
         String path = descriptor.getPath();
         Map<String, Object> remainingArgs = new HashMap<String, Object>(arguments);
+        Map<String, String> requestHeaders = new LinkedHashMap<String, String>();
+        StringBuilder cookieHeader = new StringBuilder();
 
         for (RestParameter param : descriptor.getParameters()) {
             if (param.getLocation() == ParameterLocation.PATH) {
                 Object value = remainingArgs.remove(param.getName());
                 String strValue = value != null ? value.toString() : "";
-                path = path.replace("{" + param.getName() + "}", strValue);
+                path = path.replace("{" + param.getName() + "}", encodePathSegment(strValue));
             }
         }
 
@@ -61,17 +65,42 @@ public class RestToolInvoker implements ToolInvoker {
                     if (queryString.length() > 0) {
                         queryString.append("&");
                     }
-                    queryString.append(param.getName()).append("=").append(value);
+                    queryString.append(encodeQueryComponent(param.getName()))
+                            .append("=")
+                            .append(encodeQueryComponent(String.valueOf(value)));
                 }
             }
         }
 
         String url = baseUrl + path;
         if (queryString.length() > 0) {
-            url = url + "?" + queryString;
+            url = url + (url.indexOf('?') >= 0 ? "&" : "?") + queryString;
         }
 
-        // 3. Build request body for POST/PUT/PATCH
+        // 3. Build headers and cookies
+        for (RestParameter param : descriptor.getParameters()) {
+            if (param.getLocation() == ParameterLocation.HEADER) {
+                Object value = remainingArgs.remove(param.getName());
+                if (value != null) {
+                    requestHeaders.put(param.getName(), String.valueOf(value));
+                }
+            } else if (param.getLocation() == ParameterLocation.COOKIE) {
+                Object value = remainingArgs.remove(param.getName());
+                if (value != null) {
+                    if (cookieHeader.length() > 0) {
+                        cookieHeader.append("; ");
+                    }
+                    cookieHeader.append(param.getName())
+                            .append("=")
+                            .append(encodeCookieValue(String.valueOf(value)));
+                }
+            }
+        }
+        if (cookieHeader.length() > 0) {
+            requestHeaders.put("Cookie", cookieHeader.toString());
+        }
+
+        // 4. Build request body for POST/PUT/PATCH
         String requestBody = null;
         String contentType = null;
         RestRequestBody bodyDescriptor = descriptor.getRequestBody();
@@ -83,15 +112,20 @@ public class RestToolInvoker implements ToolInvoker {
         if (hasBody) {
             contentType = bodyDescriptor.getContentType();
             // Build JSON body from remaining args
-            requestBody = buildJsonBody(remainingArgs);
+            if (bodyDescriptor.isFlatten()) {
+                requestBody = buildJsonBody(remainingArgs);
+            } else {
+                Object body = remainingArgs.containsKey("body") ? remainingArgs.get("body") : remainingArgs;
+                requestBody = buildJsonValue(body);
+            }
         }
 
-        // 4. Execute HTTP request
+        // 5. Execute HTTP request
         log.debug("Invoking {} {}", descriptor.getHttpMethod(), url);
         SimpleHttpClient.HttpResponse response = httpClient.execute(
-                descriptor.getHttpMethod(), url, requestBody, contentType);
+                descriptor.getHttpMethod(), url, requestBody, contentType, requestHeaders);
 
-        // 5. Map HTTP response to ToolResult
+        // 6. Map HTTP response to ToolResult
         if (response.isSuccess()) {
             String body = response.getBody();
             return ToolResult.text(body != null ? body : "");
@@ -120,5 +154,37 @@ public class RestToolInvoker implements ToolInvoker {
         }
         sb.append("}");
         return sb.toString();
+    }
+
+    private String buildJsonValue(Object value) {
+        if (value instanceof Map) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> mapValue = (Map<String, Object>) value;
+            return buildJsonBody(mapValue);
+        }
+        if (value instanceof String) {
+            return "\"" + value + "\"";
+        }
+        return String.valueOf(value);
+    }
+
+    private String encodePathSegment(String value) throws ToolInvocationException {
+        return encode(value).replace("+", "%20");
+    }
+
+    private String encodeQueryComponent(String value) throws ToolInvocationException {
+        return encode(value);
+    }
+
+    private String encodeCookieValue(String value) throws ToolInvocationException {
+        return encode(value);
+    }
+
+    private String encode(String value) throws ToolInvocationException {
+        try {
+            return URLEncoder.encode(value, "UTF-8");
+        } catch (Exception e) {
+            throw new ToolInvocationException("Failed to encode REST parameter", e);
+        }
     }
 }

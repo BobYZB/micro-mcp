@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -26,6 +27,8 @@ public class MockHttpServer {
     private HttpServer server;
 
     private volatile String lastRequestPath = "";
+    private volatile String lastRequestMethod = "";
+    private volatile String lastRequestBody = "";
     private volatile Map<String, List<String>> lastRequestHeaders;
 
     public MockHttpServer(int statusCode, String responseBody) throws IOException {
@@ -41,7 +44,9 @@ public class MockHttpServer {
             @Override
             public void handle(HttpExchange exchange) throws IOException {
                 lastRequestPath = exchange.getRequestURI().toString();
+                lastRequestMethod = exchange.getRequestMethod();
                 lastRequestHeaders = exchange.getRequestHeaders();
+                lastRequestBody = readBody(exchange.getRequestBody());
                 byte[] bytes = responseBody.getBytes("UTF-8");
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(statusCode, bytes.length);
@@ -67,6 +72,14 @@ public class MockHttpServer {
         return lastRequestPath;
     }
 
+    public String getLastRequestMethod() {
+        return lastRequestMethod;
+    }
+
+    public String getLastRequestBody() {
+        return lastRequestBody;
+    }
+
     public String getLastRequestHeader(String name) {
         if (lastRequestHeaders == null) return null;
         List<String> values = lastRequestHeaders.get(name);
@@ -77,5 +90,15 @@ public class MockHttpServer {
         try (ServerSocket s = new ServerSocket(0)) {
             return s.getLocalPort();
         }
+    }
+
+    private static String readBody(InputStream inputStream) throws IOException {
+        byte[] buffer = new byte[1024];
+        StringBuilder body = new StringBuilder();
+        int read;
+        while ((read = inputStream.read(buffer)) != -1) {
+            body.append(new String(buffer, 0, read, "UTF-8"));
+        }
+        return body.toString();
     }
 }

@@ -110,6 +110,9 @@ public class AnnotationDiscoveryStrategy {
         Class<?>[] paramTypes = method.getParameterTypes();
 
         for (int i = 0; i < paramTypes.length; i++) {
+            if (findAnnotationBySimpleName(paramAnnotations[i], "RequestBody") != null) {
+                continue;
+            }
             McpParam mcpParam = findMcpParam(paramAnnotations[i]);
             if (mcpParam != null) {
                 Annotation restParam = findRestParameterAnnotation(paramAnnotations[i]);

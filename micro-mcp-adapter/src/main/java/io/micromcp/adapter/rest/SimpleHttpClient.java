@@ -39,6 +39,11 @@ public class SimpleHttpClient {
      */
     public HttpResponse execute(String method, String url, String requestBody,
                                 String contentType) {
+        return execute(method, url, requestBody, contentType, null);
+    }
+
+    public HttpResponse execute(String method, String url, String requestBody,
+                                String contentType, Map<String, String> requestHeaders) {
         try {
             HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setRequestMethod(method);
@@ -48,6 +53,11 @@ public class SimpleHttpClient {
             // Apply default headers
             for (Map.Entry<String, String> entry : defaultHeaders.entrySet()) {
                 conn.setRequestProperty(entry.getKey(), entry.getValue());
+            }
+            if (requestHeaders != null) {
+                for (Map.Entry<String, String> entry : requestHeaders.entrySet()) {
+                    conn.setRequestProperty(entry.getKey(), entry.getValue());
+                }
             }
 
             // Send body for POST/PUT/PATCH

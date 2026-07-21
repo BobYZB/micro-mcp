@@ -5,7 +5,6 @@ import io.micromcp.core.InvocationContext;
 import io.micromcp.core.ToolResult;
 import org.junit.Test;
 
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -139,6 +138,81 @@ public class RestToolInvokerTest {
     }
 
     @Test
+    public void testInvokerEncodesPathAndQueryParameters() throws Exception {
+        MockHttpServer server = new MockHttpServer(200, "ok");
+        server.start();
+        try {
+            RestParameter idParam = RestParameter.builder()
+                    .name("id")
+                    .type("string")
+                    .location(ParameterLocation.PATH)
+                    .build();
+            RestParameter searchParam = RestParameter.builder()
+                    .name("q")
+                    .type("string")
+                    .location(ParameterLocation.QUERY)
+                    .build();
+            RestEndpointDescriptor descriptor = RestEndpointDescriptor.builder()
+                    .httpMethod("GET")
+                    .path("/api/users/{id}")
+                    .parameters(java.util.Arrays.asList(idParam, searchParam))
+                    .build();
+
+            AdapterConfig config = new AdapterConfig();
+            config.setBaseUrl("http://127.0.0.1:" + server.getPort());
+
+            Map<String, Object> args = new HashMap<String, Object>();
+            args.put("id", "a b/c");
+            args.put("q", "x y&z");
+
+            new RestToolInvoker(descriptor, config).invoke(args, InvocationContext.empty());
+
+            assertEquals("/api/users/a%20b%2Fc?q=x+y%26z", server.getLastRequestPath());
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    public void testInvokerMapsHeaderAndCookieParameters() throws Exception {
+        MockHttpServer server = new MockHttpServer(200, "ok");
+        server.start();
+        try {
+            RestParameter traceHeader = RestParameter.builder()
+                    .name("X-Trace-Id")
+                    .type("string")
+                    .location(ParameterLocation.HEADER)
+                    .build();
+            RestParameter sessionCookie = RestParameter.builder()
+                    .name("sid")
+                    .type("string")
+                    .location(ParameterLocation.COOKIE)
+                    .build();
+            RestEndpointDescriptor descriptor = RestEndpointDescriptor.builder()
+                    .httpMethod("GET")
+                    .path("/api/secure")
+                    .parameters(java.util.Arrays.asList(traceHeader, sessionCookie))
+                    .build();
+
+            AdapterConfig config = new AdapterConfig();
+            config.setBaseUrl("http://127.0.0.1:" + server.getPort());
+
+            Map<String, Object> args = new HashMap<String, Object>();
+            args.put("X-Trace-Id", "trace-1");
+            args.put("sid", "abc 123");
+
+            new RestToolInvoker(descriptor, config).invoke(args, InvocationContext.empty());
+
+            assertEquals("trace-1", server.getLastRequestHeader("X-Trace-Id"));
+            assertEquals("sid=abc+123", server.getLastRequestHeader("Cookie"));
+            assertFalse(server.getLastRequestPath().contains("X-Trace-Id"));
+            assertFalse(server.getLastRequestPath().contains("sid"));
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
     public void testInvokerSendsPostBody() throws Exception {
         MockHttpServer server = new MockHttpServer(201, "{\"id\":\"new-1\"}");
         server.start();
@@ -147,16 +221,9 @@ public class RestToolInvokerTest {
             requestBody.setRequired(true);
             requestBody.setFlatten(true);
 
-            RestParameter nameParam = RestParameter.builder()
-                    .name("name")
-                    .type("string")
-                    .location(ParameterLocation.QUERY) // flattened params become body fields
-                    .build();
-
             RestEndpointDescriptor descriptor = RestEndpointDescriptor.builder()
                     .httpMethod("POST")
                     .path("/api/users")
-                    .parameters(Collections.singletonList(nameParam))
                     .requestBody(requestBody)
                     .build();
 
@@ -171,6 +238,48 @@ public class RestToolInvokerTest {
 
             assertNotNull(result);
             assertFalse(result.isError());
+            assertEquals("POST", server.getLastRequestMethod());
+            assertEquals("{\"name\":\"Alice\"}", server.getLastRequestBody());
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    public void testRequestBodyExcludesPathQueryHeaderAndCookieParameters() throws Exception {
+        MockHttpServer server = new MockHttpServer(200, "ok");
+        server.start();
+        try {
+            RestRequestBody requestBody = new RestRequestBody();
+            requestBody.setFlatten(true);
+
+            RestEndpointDescriptor descriptor = RestEndpointDescriptor.builder()
+                    .httpMethod("POST")
+                    .path("/api/users/{id}")
+                    .parameters(java.util.Arrays.asList(
+                            RestParameter.builder().name("id").type("string").location(ParameterLocation.PATH).build(),
+                            RestParameter.builder().name("verbose").type("boolean").location(ParameterLocation.QUERY).build(),
+                            RestParameter.builder().name("X-Trace-Id").type("string").location(ParameterLocation.HEADER).build(),
+                            RestParameter.builder().name("sid").type("string").location(ParameterLocation.COOKIE).build()))
+                    .requestBody(requestBody)
+                    .build();
+
+            AdapterConfig config = new AdapterConfig();
+            config.setBaseUrl("http://127.0.0.1:" + server.getPort());
+
+            Map<String, Object> args = new HashMap<String, Object>();
+            args.put("id", "42");
+            args.put("verbose", true);
+            args.put("X-Trace-Id", "trace-1");
+            args.put("sid", "session-1");
+            args.put("name", "Alice");
+
+            new RestToolInvoker(descriptor, config).invoke(args, InvocationContext.empty());
+
+            assertEquals("/api/users/42?verbose=true", server.getLastRequestPath());
+            assertEquals("trace-1", server.getLastRequestHeader("X-Trace-Id"));
+            assertEquals("sid=session-1", server.getLastRequestHeader("Cookie"));
+            assertEquals("{\"name\":\"Alice\"}", server.getLastRequestBody());
         } finally {
             server.stop();
         }
