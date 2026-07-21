@@ -13,31 +13,28 @@ micro-mcp 采用分层架构，自底向上分为：核心层、协议层、传�
 ├─────────────────────────────────────────────────────┤
 │                   组装层 (server)                     │
 │   McpServer / McpServerBuilder / ServiceLoader SPI   │
-├──────────┬──────────┬───────────┬───────────────────┤
-│ 安全层    │ 协议层    │ 适配器层   │ 扫描器 / 配置      │
-│ security │ protocol │ adapter-* │ scanner / config   │
-├──────────┴──────────┴───────────┴───────────────────┤
-│                  传输层 (transport-*)                  │
-│            sse / stdio / websocket                    │
+├──────────┬──────────┬───────────────┬───────────────┤
+│ 协议层    │ 传输层    │ 适配器层       │ 扫描器 / 配置  │
+│ protocol │ transport │ adapter       │ scanner/config│
+├──────────┴───────────┴───────────────┴───────────────┤
+│                  安全基线（当前在 transport 层）       │
+│     未来独立模块：micro-mcp-security（过滤器链）       │
 ├─────────────────────────────────────────────────────┤
 │                  核心层 (core)                        │
 │     领域模型 / 注解 / 函数式接口 / SPI 定义             │
-└─────────────────────────────────────────���───────────┘
+└─────────────────────────────────────────────────────┘
 ```
 
 ### 1.2 请求处理流程
+
+**当前流程**:
 
 ```
 Client
   │
   ▼
-Transport (SSE/Stdio/WebSocket)
+Transport (SSE / Streamable HTTP / Stdio)
   │  接收 JSON-RPC 消息
-  ▼
-SecurityFilterChain
-  │  AuthenticationFilter (order=100)
-  │  AuthorizationFilter  (order=200)
-  │  RateLimitFilter      (order=300)
   ▼
 McpProtocolHandler
   │  根据 method 路由到对应 MethodHandler
@@ -54,15 +51,45 @@ ToolInvoker / ResourceReader / PromptRenderer
 Transport → 响应返回 Client
 ```
 
+传输层在执行 HTTP 请求校验时应用当前安全基线：绑定地址、Bearer Token、CORS / Origin 校验。
+
+**未来：安全过滤器链（`micro-mcp-security`）**
+
+```
+Client
+  │
+  ▼
+Transport
+  │
+  ▼
+SecurityFilterChain
+  │  AuthenticationFilter (order=100)
+  │  AuthorizationFilter  (order=200)
+  │  RateLimitFilter      (order=300)
+  ▼
+McpProtocolHandler
+  │
+  ▼
+MethodHandler
+```
+
 ### 1.3 SPI 插件机制
 
-框架通过 `java.util.ServiceLoader` 实现插件化扩展：
+框架通过 `java.util.ServiceLoader` 实现插件化扩展。已实现的 SPI 接口及配置文件路径：
 
-- `McpTransportFactory` — 传输层插件（SSE / Stdio / WebSocket）
-- `ProtocolAdapterFactory` — 协议适配器插件（REST / 未来可扩展 gRPC 等）
+- `io.micromcp.transport.McpTransportFactory` — 传输层插件
+  - SPI 文件：`META-INF/services/io.micromcp.transport.McpTransportFactory`
+  - 内置实现：`sse`、`streamable-http`、`stdio`
+- `io.micromcp.adapter.ProtocolAdapterFactory` — 协议适配器插件
+  - SPI 文件：`META-INF/services/io.micromcp.adapter.ProtocolAdapterFactory`
+  - 内置实现：`rest`
+
+未来可扩展的 SPI：
+
 - `DiscoveryStrategy` — 端点发现策略插件（注解扫描 / OpenAPI 解析）
+- `Authenticator` / `Authorizer` / `RateLimiter` — 安全过滤器链插件（`micro-mcp-security`）
 
-SPI 配置文件位于各实现模块的 `META-INF/services/` 目录下。
+新增插件只需实现对应 SPI 接口，并在 classpath 的 `META-INF/services/` 下注册实现类全限定名。
 
 ### 1.4 模块依赖架构
 
@@ -77,18 +104,17 @@ SPI 配置文件位于各实现模块的 `META-INF/services/` 目录下。
                       └───┬──┬──┬──┬──┬─┘
           ┌───────────────┘  │  │  │  └───────────────┐
           ▼                  ▼  │  ▼                   ▼
-    ┌──────────┐    ┌────────┐  │  ┌──────────��──┐  ┌────────┐
-    │ protocol │    │security│  │  │transport-api│  │ config │
-    └────┬─────┘    └───┬────┘  │  └──────┬──────┘  └───┬────┘
-         │              │       │         │              │
-         ▼              ▼       │         ▼              ▼
-    ┌────────┐     ┌────────┐   │   ┌───────────┐  ┌────────┐
-    │  core  │◄────│  core  │   │   │sse/stdio/ │  │  core  │
-    └────────┘     └────────┘   │   │ websocket │  └────────┘
-                                │   └───────────┘
+    ┌──────────┐    ┌────────┐  │  ┌──────────┐  ┌────────┐
+    │ protocol │    │security│  │  │transport │  │ config │
+    └────┬─────┘    └───┬────┘  │  └────┬─────┘  └───┬────┘
+         │              │       │       │              │
+         ▼              ▼       │       ▼              ▼
+    ┌────────┐     ┌────────┐   │  ┌──────────┐  ┌────────┐
+    │  core  │◄────│  core  │   │  │   core   │  │  core  │
+    └────────┘     └────────┘   │  └──────────┘  └────────┘
                                 ▼
                       ┌──────────────┐  ┌─────────┐
-                      │ adapter-api  │  │ scanner │
+                      │   adapter    │  │ scanner │
                       └──────┬───────┘  └────┬────┘
                              │               │
                              ▼               ▼
@@ -96,6 +122,8 @@ SPI 配置文件位于各实现模块的 `META-INF/services/` 目录下。
                         │  core  │      │  core  │
                         └────────┘      └────────┘
 ```
+
+> 注：`security` 为当前 `micro-mcp-transport` 中的安全基线；未来独立为 `micro-mcp-security` 模块后再加入依赖图。
 
 ---
 
@@ -252,10 +280,10 @@ public class JsonRpcError {
 
 ```java
 public class TransportConfig {
-    private String type;       // "sse", "stdio", "websocket"
-    private int port;          // 监听端口（SSE/WebSocket）
+    private String type;       // "sse", "streamable-http", "stdio"
+    private int port;          // 监听端口（SSE / Streamable HTTP）
     private String basePath;   // 基础路径，默认 "/mcp"
-    private String host;       // 绑定地址，默认 "0.0.0.0"
+    private String host;       // 绑定地址，默认 "127.0.0.1"
 }
 ```
 
@@ -270,7 +298,7 @@ public class MessageContext {
 }
 ```
 
-### 2.4 REST 适配器数据结��� (`io.micromcp.adapter.rest`)
+### 2.4 REST 适配器数据结构 (`io.micromcp.adapter.rest`)
 
 #### AdapterConfig
 
@@ -326,7 +354,9 @@ public class RestRequestBody {
 }
 ```
 
-### 2.5 安全模块数据结构 (`io.micromcp.security`)
+### 2.5 安全模块数据结构（未来 `micro-mcp-security`）
+
+以下数据结构描述计划中的独立安全模块，当前版本仅在 `micro-mcp-transport` 中提供安全基线。
 
 #### SecurityContext — 安全上下文
 
@@ -577,7 +607,9 @@ public interface DiscoveryStrategy {
 }
 ```
 
-### 3.5 安全层接口 (`io.micromcp.security`)
+### 3.5 安全层接口（未来 `micro-mcp-security`）
+
+以下接口描述计划中的独立安全模块，当前版本仅在 `micro-mcp-transport` 中提供安全基线。
 
 #### Authenticator — 认证器
 
@@ -663,36 +695,51 @@ public class McpServerBuilder {
     McpServerBuilder serverName(String name);
     McpServerBuilder serverVersion(String version);
     McpServerBuilder transport(McpTransport transport);
-    McpServerBuilder sseTransport(int port);
-    McpServerBuilder stdioTransport();
-    McpServerBuilder webSocketTransport(int port);
-    McpServerBuilder adapter(ProtocolAdapter adapter);
-    McpServerBuilder restAdapter(String baseUrl, String... scanPackages);
-    McpServerBuilder security(Consumer<SecurityBuilder> configurer);
-    McpServerBuilder config(McpServerConfig config);
+    McpServerBuilder transport(String type, TransportConfig config);
+    McpServerBuilder registry(McpRegistry registry);
+    McpServerBuilder restAdapter(AdapterConfig config);
+    McpServerBuilder scanPackage(String basePackage);
+    McpServerBuilder scanPackages(List<String> basePackages);
+    McpServerBuilder openApiSpec(String specJson);
     McpServer build();
 }
 ```
+
+- `transport(McpTransport)` 直接传入已创建的传输实例。
+- `transport(String, TransportConfig)` 通过 `TransportRegistry` 按 SPI 类型查找并创建传输。
+- `restAdapter(AdapterConfig)` 通过 `AdapterRegistry` 按协议类型（当前为 `rest`）查找适配器。
 
 ### 3.9 SDK 入口接口 (`io.micromcp.sdk`)
 
 #### MicroMcp — 嵌入式 SDK
 
 ```java
-public class MicroMcp {
-    static void start();
-    static MicroMcpBuilder builder();
-    void startAsync();
-    void stop();
-    boolean isRunning();
-    McpServer getServer();
+public final class MicroMcp {
+    static Builder builder();
 }
 
-public class MicroMcpBuilder {
-    MicroMcpBuilder scanPackages(String... packages);
-    MicroMcpBuilder port(int port);
-    MicroMcpBuilder transport(String type);
-    MicroMcpBuilder configFile(String path);
-    MicroMcp build();
+public class Builder {
+    Builder serverName(String serverName);
+    Builder serverVersion(String serverVersion);
+    Builder transport(McpTransport transport);
+    Builder transport(String type, TransportConfig config);
+    Builder sseTransport(String host, int port);
+    Builder sseTransport(String host, int port, String basePath);
+    Builder streamableHttpTransport(String host, int port);
+    Builder streamableHttpTransport(String host, int port, String basePath);
+    Builder stdioTransport();
+    Builder stdioTransport(InputStream input, OutputStream output);
+    Builder bearerAuth(String token);
+    Builder allowedOrigins(List<String> origins);
+    Builder restBaseUrl(String baseUrl);
+    Builder restConnectTimeout(int millis);
+    Builder restReadTimeout(int millis);
+    Builder scanPackage(String basePackage);
+    Builder openApiSpec(String specJson);
+    McpServer build();
+    McpServer start() throws McpException;
 }
 ```
+
+- `transport(String, TransportConfig)` 通过 `TransportRegistry` 按 SPI 类型选择传输。
+- `stdioTransport(InputStream, OutputStream)` 用于测试或自定义标准输入输出。

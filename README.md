@@ -21,30 +21,22 @@ micro-mcp/
 ├── build.gradle                          # 根构建：共享配置，Java 8 target
 ├── micro-mcp-core/                       # 核心领域模型、接口、注解、SPI
 ├── micro-mcp-protocol/                   # MCP 协议（JSON-RPC 2.0）实现
-├── micro-mcp-transport-api/              # 传输层抽象（仅接口）
-├── micro-mcp-transport-sse/              # SSE 传输实现
-├── micro-mcp-transport-stdio/            # Stdio 传输实现
-├── micro-mcp-transport-websocket/        # WebSocket 传输实现
-├── micro-mcp-adapter-api/               # 协议适配器抽象（仅接口）
-├── micro-mcp-adapter-rest/              # REST API -> MCP 工具适配器
-├── micro-mcp-security/                  # 认证、授权、速率限制
-├── micro-mcp-config/                    # 配置加载（YAML/properties）
-├── micro-mcp-scanner/                   # 注解扫描和发现引擎
-├── micro-mcp-server/                    # 服务器组装：连接所有组件
-├── micro-mcp-standalone/                # 独立进程启动器（main class）
-└── micro-mcp-sdk/                       # 嵌入式 SDK（用户单一依赖入口）
+├── micro-mcp-transport/                  # 传输层抽象 + 实现（SSE / Streamable HTTP / Stdio）
+├── micro-mcp-adapter/                    # 协议适配器抽象 + REST 适配器实现
+├── micro-mcp-config/                     # 配置加载（properties / JSON）
+├── micro-mcp-scanner/                    # 注解扫描和发现引擎
+├── micro-mcp-server/                     # 服务器组装 + 独立进程启动器（main class）
+└── micro-mcp-sdk/                        # 嵌入式 SDK（用户单一依赖入口）
 ```
 
 模块依赖关系：
 ```
-standalone / sdk ──> server
-server ──> protocol, transport-api, adapter-api, security, config, scanner
+              sdk ──> server
+standalone ──> server
+server ──> protocol, transport, adapter, config, scanner
 protocol ──> core
-transport-api ──> core
-transport-{sse,stdio,websocket} ──> transport-api
-adapter-api ──> core
-adapter-rest ──> adapter-api
-security ──> core
+transport ──> core
+adapter ──> core
 config ──> core
 scanner ──> core
 ```
@@ -52,9 +44,9 @@ scanner ──> core
 第三方依赖（均 Java 8 兼容）：
 - `gson:2.10.1` — JSON 解析
 - `slf4j-api:1.7.36` — 日志门面
-- `Java-WebSocket:1.5.4` — WebSocket 传输
-- `snakeyaml:1.33` — YAML 配置解析
-- JDK 内置 `com.sun.net.httpserver` — SSE 的 HTTP 服务器
+- JDK 内置 `com.sun.net.httpserver` — SSE / Streamable HTTP 的 HTTP 服务器
+- `Java-WebSocket:1.5.4` — WebSocket 传输（计划支持，当前未使用）
+- `snakeyaml:1.33` — YAML 配置解析（计划支持，当前未使用）
 
 ---
 
@@ -149,9 +141,9 @@ public class UserController {
 
 ---
 
-## 5. 传输层 (`micro-mcp-transport-*`)
+## 5. 传输层 (`micro-mcp-transport`)
 
-### 抽象接口 (`transport-api`)
+### 抽象接口
 
 ```java
 public interface McpTransport extends Lifecycle {
@@ -167,30 +159,38 @@ public interface McpTransportFactory {  // SPI 发现
 }
 ```
 
-### SSE 传输 (`transport-sse`)
+内置实现通过 `META-INF/services/io.micromcp.transport.McpTransportFactory` 注册，运行时由 `TransportRegistry` 通过 `ServiceLoader` 加载。新增传输只需实现 `McpTransportFactory` 并在 classpath 中放置 SPI 文件。
+
+### SSE 传输
 - 基于 JDK 内置 `com.sun.net.httpserver`
-- `GET /sse` — SSE 事件流（客户端订阅）
-- `POST /messages` — 客户端发送 JSON-RPC 消息
+- `GET <basePath>/sse` — SSE 事件流（客户端订阅）
+- `POST <basePath>/messages` — 客户端发送 JSON-RPC 消息
 - 响应通过 SSE 事件推送回客户端
 
-### Stdio 传输 (`transport-stdio`)
+### Streamable HTTP 传输
+- 基于 JDK 内置 `com.sun.net.httpserver`
+- `POST <basePath>` — 接受 JSON-RPC 消息并返回 JSON 响应
+- `GET <basePath>` — 打开 SSE 流用于服务器主动推送
+- 符合当前 MCP HTTP 传输模型
+
+### Stdio 传输
 - 从 stdin 逐行读取 JSON-RPC 消息，响应写入 stdout
 - 适用于 Claude Desktop 等 CLI 客户端
 
-### WebSocket 传输 (`transport-websocket`)
+### WebSocket 传输（计划）
 - 基于 `Java-WebSocket` 库
 - 全双工通信
 
 ---
 
-## 6. 协议适配器层 (`micro-mcp-adapter-*`)
+## 6. 协议适配器层 (`micro-mcp-adapter`)
 
-### 抽象接口 (`adapter-api`)
+### 抽象接口
 
 ```java
 public interface ProtocolAdapter extends Lifecycle {
     String getProtocol();
-    List<ToolDefinition> discoverTools(AdapterConfig config);
+    List<ToolDefinition> discoverTools(List<Class<?>> toolClasses);
 }
 
 public interface ProtocolAdapterFactory {  // SPI 发现
@@ -199,14 +199,11 @@ public interface ProtocolAdapterFactory {  // SPI 发现
 }
 ```
 
----
+内置 REST 适配器通过 `META-INF/services/io.micromcp.adapter.ProtocolAdapterFactory` 注册，运行时由 `AdapterRegistry` 通过 `ServiceLoader` 加载。
 
-## 7. REST 适配器 (`micro-mcp-adapter-rest`)
-
-### 核心组件
+### REST 适配器核心组件
 
 - `RestProtocolAdapter` — REST 协议适配器，发现端点并转换为 MCP 工具
-- `RestEndpointScanner` — 扫描 REST 端点，支持多种发现策略
 - `RestEndpointDescriptor` — REST 端点中间表示（httpMethod, path, parameters, requestBody）
 - `RestParameter` — 参数描述（name, type, location: PATH/QUERY/HEADER/COOKIE）
 - `RestToolInvoker` — 将 MCP 工具调用转换为 HTTP 请求并执行
@@ -233,50 +230,86 @@ public interface ProtocolAdapterFactory {  // SPI 发现
 
 ---
 
-## 8. 安全模块 (`micro-mcp-security`)
+## 7. 安全基线 (`micro-mcp-transport`)
 
-包：`io.micromcp.security`
+当前版本在传输层提供最小可用的安全控制，满足公开传输场景的基本需求。
 
-### 架构：过滤器链
+### 当前能力
 
-请求处理流程：`Transport → SecurityFilterChain → ProtocolHandler`
+- **绑定地址控制**：默认绑定 `127.0.0.1`，避免开发/测试时意外暴露到公网。
+- **Bearer Token 认证**：配置 `security.bearerToken` 后，HTTP 传输要求请求头 `Authorization: Bearer <token>`。
+- **CORS / Origin 校验**：配置 `security.allowedOrigins` 限制允许的请求来源；未启用安全时默认允许 `*`。
+- **安全开关**：`security.enabled` 统一控制上述校验是否生效。
+
+### 未来：完整安全模块（`micro-mcp-security`）
+
+计划在后续版本引入独立的 `micro-mcp-security` 模块，采用过滤器链架构：
 
 ```
+Transport → SecurityFilterChain → ProtocolHandler
+
 AuthenticationFilter (order=100)
     → AuthorizationFilter (order=200)
         → RateLimitFilter (order=300)
-            → MethodHandler (实际处理)
+            → MethodHandler
 ```
 
-### 认证 (`authn`)
-- `Authenticator` 接口 — 支持多种认证方式
-- `ApiKeyAuthenticator` — API Key 认证（查询 `ApiKeyStore`）
-- `JwtAuthenticator` — JWT Bearer Token 认证
-- `AuthenticationFilter` — 安全过滤器，`initialize` 和 `ping` 方法免认证
-
-### 授权 (`authz`)
-- `Authorizer` 接口
-- `RoleBasedAuthorizer` — 基于角色的授权（角色 → 工具名模式匹配）
-- `AclAuthorizer` — 基于 ACL 的授权（用户 → 工具名列表）
-- `AuthorizationFilter` — 拦截 `tools/call` 和 `resources/read`
-
-### 速率限制 (`ratelimit`)
-- `RateLimiter` 接口
-- `FixedWindowRateLimiter` — 固定窗口计数器（ConcurrentHashMap + AtomicInteger）
-- `SlidingWindowRateLimiter` — 滑动窗口（时间戳队列，更精确）
-- `RateLimitFilter` — 安全过滤器
-- `RateLimitKeyStrategy` — 限流键策略：按会话 / 按用户 / 按工具 / 组合
-
-### 安全错误码
-| 错误码 | 含义 |
-|---|---|
-| -32001 | 认证失败 |
-| -32002 | 授权拒绝 |
-| -32003 | 速率限制超出（附带 retryAfterMs） |
+包含组件：
+- 认证：`Authenticator`、`ApiKeyAuthenticator`、`JwtAuthenticator`、`AuthenticationFilter`
+- 授权：`Authorizer`、`RoleBasedAuthorizer`、`AclAuthorizer`、`AuthorizationFilter`
+- 速率限制：`RateLimiter`、`FixedWindowRateLimiter`、`SlidingWindowRateLimiter`、`RateLimitFilter`
+- 扩展错误码：-32001（认证失败）、-32002（授权拒绝）、-32003（速率限制超出）
 
 ---
 
-## 9. 运行模式
+## 8. 配置系统 (`micro-mcp-config`)
+
+### 配置文件示例 (`micro-mcp.properties`)
+
+```properties
+server.name=my-mcp-server
+server.version=1.0.0
+
+transport.type=sse
+transport.host=127.0.0.1
+transport.port=8080
+transport.basePath=/mcp
+
+rest.baseUrl=http://localhost:8080
+rest.scanPackages=com.example.tools
+rest.connectTimeout=5000
+rest.readTimeout=30000
+
+security.enabled=false
+```
+
+当前配置加载器同时支持 properties 和 JSON 格式文件。YAML 支持计划后续通过 snakeyaml 引入。
+
+### 配置加载优先级（高覆盖低）
+1. 系统属性（`-Dmicro-mcp.transport.port=9090`）
+2. 配置文件（properties 或 JSON）
+3. 内置默认值
+
+### 核心类
+- `McpServerConfig` — 根配置 POJO（含 Server、Transport、RestAdapter、Security 等嵌套类）
+- `McpConfigLoader` — 加载引擎，支持 properties / JSON + 反射式系统属性覆盖
+
+---
+
+## 9. 注解扫描器 (`micro-mcp-scanner`)
+
+### 核心类
+- `ClassScanner` — 纯 Java 实现的包扫描器
+  - 支持 `file:` 协议（开发时的 exploded 目录）
+  - 支持 `jar:` 协议（生产环境的 JAR 包）
+  - 使用 `Class.forName(name, false, classLoader)` 避免触发静态初始化
+- `ScanResult` — 不可变的扫描结果（toolClasses, resourceClasses, promptClasses）
+
+无第三方依赖，纯 `java.*` API。
+
+---
+
+## 10. 运行模式
 
 ### McpServer — 核心组装类 (`micro-mcp-server`)
 
@@ -293,87 +326,53 @@ public class McpServer implements Lifecycle {
 
 ```java
 McpServer server = McpServer.builder()
-    .sseTransport(8080)
-    .restAdapter("http://localhost:8080", "com.example.api")
-    .security(sec -> sec
-        .authenticator(new ApiKeyAuthenticator(keyStore))
-        .rateLimiter(new FixedWindowRateLimiter(100, 60_000)))
+    .transport("sse", TransportConfig.builder().host("127.0.0.1").port(8080).build())
+    .restAdapter(config)
+    .scanPackage("com.example.api")
+    .build();
+```
+
+或直接传入已创建的 transport/adapter 实例：
+
+```java
+McpServer server = McpServer.builder()
+    .transport(new SseTransport(config))
+    .restAdapter(config)
     .build();
 ```
 
 传输和适配器通过 `ServiceLoader` SPI 自动发现。
 
-### 独立进程模式 (`micro-mcp-standalone`)
-- `McpStandaloneMain.main()` — 加载配置文件，构建服务器，注册 shutdown hook
-- 支持 CLI 参数：`--config path`, `--transport stdio`
-- 自动搜索默认配置文件：`micro-mcp.yml`, `micro-mcp.yaml`, `micro-mcp.properties`
+### 独立进程模式 (`micro-mcp-server`)
+- 主类：`io.micromcp.server.StandaloneMcpServer`
+- 用法：`java -jar micro-mcp-server-*.jar <config.properties>`
+- 加载配置文件并构建服务器，注册 shutdown hook
 
 ### 嵌入式 SDK 模式 (`micro-mcp-sdk`)
 
 ```java
-// 零配置启动（读取 classpath 上的 micro-mcp.yml）
-MicroMcp.start();
-
 // 编程式配置
-MicroMcp mcp = MicroMcp.builder()
-    .scanPackages("com.example.tools")
-    .port(9090)
-    .transport("sse")
+McpServer mcp = MicroMcp.builder()
+    .scanPackage("com.example.tools")
+    .sseTransport("127.0.0.1", 9090)
+    .restBaseUrl("http://localhost:8080")
     .build();
-mcp.startAsync();  // 后台启动，不阻塞
-// ... 应用继续运行 ...
-mcp.stop();        // 应用关闭时停止
+
+mcp.start();  // 前台启动，阻塞当前线程
+// ... 应用运行 ...
+mcp.stop();   // 应用关闭时停止
 ```
 
----
+也支持通过 transport 类型字符串选择传输层：
 
-## 10. 配置系统 (`micro-mcp-config`)
-
-### 配置文件示例 (`micro-mcp.yml`)
-
-```yaml
-server:
-  name: "my-mcp-server"
-  version: "1.0.0"
-
-transport:
-  type: sse
-  port: 8080
-  basePath: "/mcp"
-
-scanner:
-  basePackages:
-    - "com.example.tools"
-  recursive: true
-
-security:
-  enabled: false
-  rateLimit:
-    enabled: true
-    maxRequestsPerMinute: 120
+```java
+TransportConfig config = new TransportConfig();
+config.setHost("127.0.0.1");
+config.setPort(9090);
+McpServer mcp = MicroMcp.builder()
+    .transport("streamable-http", config)
+    .build();
 ```
-
-### 配置加载优先级（高覆盖低）
-1. 系统属性（`-Dmicro-mcp.transport.port=9090`）
-2. YAML 配置文件
-3. 内置默认值
-
-### 核心类
-- `McpServerConfig` — 根配置 POJO（含 ServerConfig, TransportConfig, ScannerConfig, SecurityConfig 等嵌套类）
-- `McpConfigLoader` — 加载引擎，使用 SnakeYAML 解析 + 反射式系统属性覆盖
-
----
-
-## 11. 注解扫描器 (`micro-mcp-scanner`)
-
-### 核心类
-- `ClassScanner` — 纯 Java 实现的包扫描器
-  - 支持 `file:` 协议（开发时的 exploded 目录）
-  - 支持 `jar:` 协议（生产环境的 JAR 包）
-  - 使用 `Class.forName(name, false, classLoader)` 避免触发静态初始化
-- `ScanResult` — 不可变的扫描结果（toolClasses, resourceClasses, promptClasses）
-
-无第三方依赖，纯 `java.*` API。
 
 ---
 
@@ -387,26 +386,25 @@ security:
 
 ### Phase 2: 协议层
 5. 实现 `micro-mcp-protocol`：JSON-RPC 2.0 编解码 + MCP 方法处理器
-6. 实现 `micro-mcp-transport-api`：传输层抽象接口
-7. 实现 `micro-mcp-transport-sse`：SSE 传输（基于 JDK HttpServer）
+6. 实现 `micro-mcp-transport`：传输层抽象 + SSE / Streamable HTTP / Stdio 实现
 
 ### Phase 3: REST 适配器
-8. 实现 `micro-mcp-adapter-api`：适配器抽象接口
-9. 实现 `micro-mcp-adapter-rest`：REST 端点扫描 + HTTP 调用 + 工具转换
+7. 实现 `micro-mcp-adapter`：适配器抽象 + REST 端点扫描 + HTTP 调用 + 工具转换
 
 ### Phase 4: 组装与运行
-10. 实现 `micro-mcp-server`：McpServer + McpServerBuilder
-11. 实现 `micro-mcp-standalone`：独立进程启动器
-12. 实现 `micro-mcp-sdk`：嵌入式 SDK 入口
+8. 实现 `micro-mcp-server`：McpServer + McpServerBuilder + StandaloneMcpServer
+9. 实现 `micro-mcp-sdk`：嵌入式 SDK 入口 MicroMcp
+10. 引入 SPI 工厂：`McpTransportFactory`、`ProtocolAdapterFactory`，通过 ServiceLoader 发现
 
-### Phase 5: 安全与扩展
-13. 实现 `micro-mcp-security`：认证/授权/速率限制过滤器链
-14. 实现 `micro-mcp-transport-stdio` 和 `micro-mcp-transport-websocket`
+### Phase 5: 安全与扩展（未来）
+11. 实现 `micro-mcp-security`：认证/授权/速率限制过滤器链
+12. 实现 WebSocket 传输
+13. 引入 YAML 配置支持
 
 ### Phase 6: 测试与验证
-15. 单元测试：各模块核心逻辑
-16. 集成测试：端到端 MCP 工具发现和调用
-17. 编写示例项目：一个简单的 REST 服务 + micro-mcp 注册
+14. 单元测试：各模块核心逻辑
+15. 集成测试：端到端 MCP 工具发现和调用
+16. 编写示例项目：一个简单的 REST 服务 + micro-mcp 注册
 
 ## 验证方式
 

@@ -44,7 +44,7 @@ micro-mcp 是一个 Java 框架，将微服务接口以零代码方式注册为 
 
 **核心函数式接口**:
 
-- `ToolInvoker`: 接收 `Map<String, Object>` 参数，返�� `ToolResult`，可抛出 `ToolInvocationException`
+- `ToolInvoker`: 接收 `Map<String, Object>` 参数，返回 `ToolResult`，可抛出 `ToolInvocationException`
 - `ResourceReader`: 接收 URI 字符串，返回 `ResourceContent`，可抛出 `ResourceReadException`
 - `PromptRenderer`: 接收 `Map<String, String>` 参数，返回 `PromptResult`
 
@@ -90,7 +90,7 @@ micro-mcp 是一个 Java 框架，将微服务接口以零代码方式注册为 
 
 **内置 Handler**:
 
-| ���号 | JSON-RPC Method | Handler | 功能 |
+| 编号 | JSON-RPC Method | Handler | 功能 |
 |---|---|---|---|
 | FR-003.5 | `initialize` | `InitializeHandler` | 能力协商，返回 protocolVersion + capabilities |
 | FR-003.6 | `tools/list` | `ToolsListHandler` | 列出所有注册的工具 |
@@ -107,7 +107,7 @@ micro-mcp 是一个 Java 框架，将微服务接口以零代码方式注册为 
 
 ### FR-004: 传输层
 
-**模块**: `micro-mcp-transport-api`, `micro-mcp-transport-sse`, `micro-mcp-transport-stdio`, `micro-mcp-transport-websocket`
+**模块**: `micro-mcp-transport`
 
 **需求描述**: 提供传输层抽象接口和多种传输实现，通过 SPI 机制自动发现。
 
@@ -116,28 +116,34 @@ micro-mcp 是一个 Java 框架，将微服务接口以零代码方式注册为 
 - FR-004.1: 定义 `McpTransport` 接口（继承 `Lifecycle`），支持 `setMessageHandler`、`sendMessage`、`broadcast`、`getType`
 - FR-004.2: 定义 `McpTransportFactory` SPI 接口，支持通过 `ServiceLoader` 自动发现传输实现
 
-**SSE 传输** (`transport-sse`):
+**SSE 传输**:
 
 - FR-004.3: 基于 JDK 内置 `com.sun.net.httpserver` 实现
-- FR-004.4: `GET /sse` — SSE 事件流（客户端订阅）
-- FR-004.5: `POST /messages` — 客户端发送 JSON-RPC 消息
+- FR-004.4: `GET <basePath>/sse` — SSE 事件流（客户端订阅）
+- FR-004.5: `POST <basePath>/messages` — 客户端发送 JSON-RPC 消息
 - FR-004.6: 响应通过 SSE 事件推送回客户端
 
-**Stdio 传输** (`transport-stdio`):
+**Streamable HTTP 传输**:
 
-- FR-004.7: 从 stdin 逐行读取 JSON-RPC 消息，响应写入 stdout
-- FR-004.8: 适用于 Claude Desktop 等 CLI 客户端
+- FR-004.7: 基于 JDK 内置 `com.sun.net.httpserver` 实现
+- FR-004.8: `POST <basePath>` — 接受 JSON-RPC 消息并返回 JSON 响应
+- FR-004.9: `GET <basePath>` — 打开 SSE 流用于服务器主动推送
 
-**WebSocket 传输** (`transport-websocket`):
+**Stdio 传输**:
 
-- FR-004.9: 基于 `Java-WebSocket` 库实现
-- FR-004.10: 全双工通信
+- FR-004.10: 从 stdin 逐行读取 JSON-RPC 消息，响应写入 stdout
+- FR-004.11: 适用于 Claude Desktop 等 CLI 客户端
+
+**未来：WebSocket 传输**:
+
+- FR-004.12: 基于 `Java-WebSocket` 库实现（计划支持）
+- FR-004.13: 全双工通信（计划支持）
 
 ---
 
 ### FR-005: 协议适配器层
 
-**模块**: `micro-mcp-adapter-api`, `micro-mcp-adapter-rest`
+**模块**: `micro-mcp-adapter`
 
 **需求描述**: 提供协议适配器抽象和 REST 适配器实现，将微服务端点转换为 MCP 工具。
 
@@ -177,14 +183,22 @@ micro-mcp 是一个 Java 框架，将微服务接口以零代码方式注册为 
 
 ---
 
-### FR-006: 安全模块
+### FR-006: 安全基线
 
-**模块**: `micro-mcp-security`
-**包**: `io.micromcp.security`
+**模块**: `micro-mcp-transport`（当前）；未来独立模块 `micro-mcp-security`
 
-**需求描述**: 提供认证、授权和速率限制功能，采用过滤器链架构。
+**需求描述**: 当前版本提供传输层最小安全控制；完整的安全过滤器链架构作为后续扩展计划。
 
-**请求处理流程**: `Transport → SecurityFilterChain → ProtocolHandler`
+**当前功能点**:
+
+- FR-006.1: 绑定地址控制，默认 `127.0.0.1`
+- FR-006.2: Bearer Token 认证（HTTP 传输）
+- FR-006.3: CORS / Origin 校验
+- FR-006.4: 统一安全开关 `security.enabled`
+
+**未来：过滤器链架构（`micro-mcp-security`）**
+
+请求处理流程：`Transport → SecurityFilterChain → ProtocolHandler`
 
 ```
 AuthenticationFilter (order=100)
@@ -195,33 +209,33 @@ AuthenticationFilter (order=100)
 
 **认证** (`authn`):
 
-- FR-006.1: `Authenticator` 接口，支持多种认证方式
-- FR-006.2: `ApiKeyAuthenticator` — API Key 认��（查询 `ApiKeyStore`）
-- FR-006.3: `JwtAuthenticator` — JWT Bearer Token 认证
-- FR-006.4: `AuthenticationFilter` — `initialize` 和 `ping` 方法免认证
+- FR-006.5: `Authenticator` 接口，支持多种认证方式（计划）
+- FR-006.6: `ApiKeyAuthenticator` — API Key 认证（查询 `ApiKeyStore`）（计划）
+- FR-006.7: `JwtAuthenticator` — JWT Bearer Token 认证（计划）
+- FR-006.8: `AuthenticationFilter` — `initialize` 和 `ping` 方法免认证（计划）
 
 **授权** (`authz`):
 
-- FR-006.5: `Authorizer` 接口
-- FR-006.6: `RoleBasedAuthorizer` — 基于角色的授权（角色 → 工具名模式匹配）
-- FR-006.7: `AclAuthorizer` — 基于 ACL 的授权（用户 → 工具名列表）
-- FR-006.8: `AuthorizationFilter` — 拦截 `tools/call` 和 `resources/read`
+- FR-006.9: `Authorizer` 接口（计划）
+- FR-006.10: `RoleBasedAuthorizer` — 基于角色的授权（角色 → 工具名模式匹配）（计划）
+- FR-006.11: `AclAuthorizer` — 基于 ACL 的授权（用户 → 工具名列表）（计划）
+- FR-006.12: `AuthorizationFilter` — 拦截 `tools/call` 和 `resources/read`（计划）
 
 **速率限制** (`ratelimit`):
 
-- FR-006.9: `RateLimiter` 接口
-- FR-006.10: `FixedWindowRateLimiter` — 固定窗口计数器（ConcurrentHashMap + AtomicInteger）
-- FR-006.11: `SlidingWindowRateLimiter` — 滑动窗口（时间戳队列）
-- FR-006.12: `RateLimitFilter` — 安全过滤器
-- FR-006.13: `RateLimitKeyStrategy` — 限流键策略：按会话 / 按用户 / 按工具 / 组合
+- FR-006.13: `RateLimiter` 接口（计划）
+- FR-006.14: `FixedWindowRateLimiter` — 固定窗口计数器（ConcurrentHashMap + AtomicInteger）（计划）
+- FR-006.15: `SlidingWindowRateLimiter` — 滑动窗口（时间戳队列）（计划）
+- FR-006.16: `RateLimitFilter` — 安全过滤器（计划）
+- FR-006.17: `RateLimitKeyStrategy` — 限流键策略：按会话 / 按用户 / 按工具 / 组合（计划）
 
 **安全错误码**:
 
 | 错误码 | 含义 |
 |---|---|
-| -32001 | 认证失败 |
-| -32002 | 授权拒绝 |
-| -32003 | 速率限制超出（附带 retryAfterMs） |
+| -32001 | 认证失败（计划） |
+| -32002 | 授权拒绝（计划） |
+| -32003 | 速率限制超出（附带 retryAfterMs）（计划） |
 
 ---
 
@@ -241,15 +255,17 @@ AuthenticationFilter (order=100)
 
 ### FR-008: 独立进程模式
 
-**模块**: `micro-mcp-standalone`
+**模块**: `micro-mcp-server`
 
 **需求描述**: 提供独立进程启动器，支持命令行启动。
 
 **功能点**:
 
-- FR-008.1: `McpStandaloneMain.main()` — 加载配置文件，构建服务器，注册 shutdown hook
-- FR-008.2: 支持 CLI 参数：`--config path`, `--transport stdio`
-- FR-008.3: 自动搜索默认配置文件：`micro-mcp.yml`, `micro-mcp.yaml`, `micro-mcp.properties`
+- FR-008.1: `StandaloneMcpServer.main()` — 加载配置文件，构建服务器，注册 shutdown hook
+- FR-008.2: 支持 CLI 参数：`<config.properties>`
+- FR-008.3: `buildFromFile(String path)` / `buildFromProperties(Properties properties)` — 从配置文件或 Properties 构建服务器
+
+> YAML 默认配置文件搜索计划后续支持。
 
 ---
 
@@ -261,10 +277,10 @@ AuthenticationFilter (order=100)
 
 **功能点**:
 
-- FR-009.1: `MicroMcp.start()` — 零配置启动（读取 classpath 上的 micro-mcp.yml）
-- FR-009.2: `MicroMcp.builder()` — 编程式配置，支持 `scanPackages`、`port`、`transport` 等
-- FR-009.3: `startAsync()` — 后台启动，不阻塞主线程
-- FR-009.4: `stop()` — 优雅停止
+- FR-009.1: `MicroMcp.builder()` — 编程式配置入口
+- FR-009.2: `Builder.transport(...)` — 选择传输类型或传入自定义传输实例
+- FR-009.3: `Builder.start()` — 构建并启动 `McpServer`
+- FR-009.4: `McpServer.stop()` — 优雅停止
 
 ---
 
@@ -272,18 +288,20 @@ AuthenticationFilter (order=100)
 
 **模块**: `micro-mcp-config`
 
-**需求描述**: 提供配置加载功能，支持 YAML 和 properties 格式。
+**需求描述**: 提供配置加载功能，支持 properties 和 JSON 格式。
 
 **功能点**:
 
-- FR-010.1: `McpServerConfig` — 根配置 POJO，包含 ServerConfig、TransportConfig、ScannerConfig、SecurityConfig 等嵌套类
-- FR-010.2: `McpConfigLoader` — 加载引擎，使用 SnakeYAML 解析 + 反射式系统属性覆盖
+- FR-010.1: `McpServerConfig` — 根配置 POJO，包含 ServerConfig、TransportConfig、ScannerConfig、SecurityConfig、AdapterConfig 等嵌套类
+- FR-010.2: `McpConfigLoader` — 加载引擎，支持 properties / JSON + 反射式系统属性覆盖
 
 **配置加载优先级**（高覆盖低）:
 
 1. 系统属性（`-Dmicro-mcp.transport.port=9090`）
-2. YAML 配置文件
+2. 配置文件（properties 或 JSON）
 3. 内置默认值
+
+> YAML 支持计划后续通过 snakeyaml 引入。
 
 ---
 
@@ -304,14 +322,12 @@ AuthenticationFilter (order=100)
 ## 3. 模块依赖关系
 
 ```
-standalone / sdk ──> server
-server ──> protocol, transport-api, adapter-api, security, config, scanner
+              sdk ──> server
+standalone ──> server
+server ──> protocol, transport, adapter, config, scanner
 protocol ──> core
-transport-api ──> core
-transport-{sse, stdio, websocket} ──> transport-api
-adapter-api ──> core
-adapter-rest ──> adapter-api
-security ──> core
+transport ──> core
+adapter ──> core
 config ──> core
 scanner ──> core
 ```
@@ -323,10 +339,10 @@ scanner ──> core
 | 阶段 | 内容 | 涉及模块 |
 |---|---|---|
 | Phase 1 | 基础骨架 | Gradle 结构、core、config、scanner |
-| Phase 2 | 协议层 | protocol、transport-api、transport-sse |
-| Phase 3 | REST 适配器 | adapter-api、adapter-rest |
-| Phase 4 | 组装与运行 | server、standalone、sdk |
-| Phase 5 | 安全与扩展 | security、transport-stdio、transport-websocket |
+| Phase 2 | 协议层 | protocol、transport（SSE / Streamable HTTP / Stdio） |
+| Phase 3 | REST 适配器 | adapter |
+| Phase 4 | 组装与运行 | server、sdk |
+| Phase 5 | 安全与扩展（未来） | security、WebSocket 传输、YAML 配置 |
 | Phase 6 | 测试与验证 | 单元测试、集成测试、示例项目 |
 
 ---

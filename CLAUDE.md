@@ -25,16 +25,18 @@ Never skip or reorder these steps. Never write implementation code before test c
 
 ## Architecture
 
-Six modules, all depending on `micro-mcp-core` at the bottom:
+Eight modules, all depending on `micro-mcp-core` at the bottom:
 
 - **core** — Domain models (`ToolDefinition`, `ResourceDefinition`, `PromptDefinition`, `JsonSchema`, `ToolResult`), annotations (`@McpTool`, `@McpParam`, `@McpExpose`, etc.), interfaces (`McpRegistry`, `Lifecycle`, `ToolInvoker`)
 - **protocol** — JSON-RPC 2.0 codec (`JsonRpcRequest/Response/Error`, `JsonRpcCodec` via Gson) and MCP method handlers (`McpProtocolHandler` routes to `InitializeHandler`, `ToolsListHandler`, `ToolsCallHandler`, etc.)
-- **transport** — `McpTransport` interface + implementations: SSE (JDK `com.sun.net.httpserver`), Streamable HTTP, Stdio
-- **adapter** — `ProtocolAdapter` interface + REST adapter: annotation-based endpoint discovery (`@McpTool`/`@McpParam`), `RestToolInvoker`, `SimpleHttpClient` (based on `HttpURLConnection`)
+- **transport** — `McpTransport` interface + implementations: SSE (JDK `com.sun.net.httpserver`), Streamable HTTP, Stdio. Implementations are discovered via `McpTransportFactory` SPI.
+- **adapter** — `ProtocolAdapter` interface + REST adapter: annotation-based endpoint discovery (`@McpTool`/`@McpParam`), `RestToolInvoker`, `SimpleHttpClient` (based on `HttpURLConnection`). REST adapter is discovered via `ProtocolAdapterFactory` SPI.
 - **scanner** — `ClassScanner` (pure Java, supports `file:` and `jar:` protocols), `ScanResult`
-- **server** — `McpServer` + `McpServerBuilder`, standalone CLI entry (`McpStandaloneMain`), embedded SDK entry (`MicroMcp`)
+- **config** — Runtime configuration (`McpServerConfig`, `McpConfigLoader`) supporting properties and JSON files.
+- **server** — `McpServer` + `McpServerBuilder`, standalone CLI entry (`StandaloneMcpServer`)
+- **sdk** — Embedded SDK entry (`MicroMcp`)
 
-Dependency flow: `server → {protocol, transport, adapter, scanner} → core`
+Dependency flow: `server → {protocol, transport, adapter, config, scanner} → core`; `sdk → server`
 
 ## Key Packages
 
@@ -50,8 +52,8 @@ Dependency flow: `server → {protocol, transport, adapter, scanner} → core`
 
 - `gson:2.10.1` — JSON
 - `slf4j-api:1.7.36` — logging facade
-- `Java-WebSocket:1.5.4` — WebSocket transport (future)
-- `snakeyaml:1.33` — YAML config (future)
+- `Java-WebSocket:1.5.4` — WebSocket transport (planned, not currently used)
+- `snakeyaml:1.33` — YAML config (planned, not currently used)
 
 ## Design Documents
 

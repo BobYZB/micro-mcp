@@ -5,19 +5,21 @@ It is focused on feature and design completeness rather than low-level cleanup.
 
 ## Current State
 
-The project currently has a working foundation: core MCP domain models, a basic
-registry, JSON-RPC handling, an older SSE transport, simple REST forwarding,
-annotation types, package scanning, and passing unit tests. The main gap is that
-these pieces are not yet assembled into a usable product flow.
-
-The highest-risk missing path is:
+The project has a working foundation: core MCP domain models, registry, JSON-RPC
+handling, SSE / Streamable HTTP / Stdio transports, REST forwarding, annotation
+types, package scanning, configuration, and passing unit tests. The core product
+path is assembled:
 
 1. scan application classes
 2. discover REST endpoints, resources, and prompts
 3. convert them into MCP registry entries
 4. start a server from config or SDK code
 5. expose those entries through current MCP transports with correct lifecycle,
-   security, and protocol behavior
+   security baseline, and protocol behavior
+
+Transports and adapters are now discovered through `ServiceLoader` SPI factories
+(`McpTransportFactory`, `ProtocolAdapterFactory`), so the plugin architecture is
+operational for the built-in implementations.
 
 ## Priority Definitions
 
@@ -40,6 +42,7 @@ The highest-risk missing path is:
 | P0-8 | Completed | Stdio transport | The server can run over standard input/output for local MCP clients. |
 | P0-9 | Completed | MCP initialization/version state machine | Protocol handling enforces initialize-before-use, negotiated protocol version, initialized notification, and server metadata. |
 | P0-10 | Completed | Security baseline | Public transports have opt-in controls for bind address, origin validation, bearer auth, and safe defaults. |
+| P0-11 | Completed | SPI factory plugin architecture | `McpTransportFactory` and `ProtocolAdapterFactory` are defined, implemented for all built-in transports and REST adapter, and registered via `META-INF/services`. Server and SDK use `TransportRegistry` / `AdapterRegistry` instead of hard-coded constructors. |
 
 ## P1 Backlog
 
@@ -57,8 +60,7 @@ The highest-risk missing path is:
 | P1-10 | Add pagination for list endpoints. |
 | P1-11 | Emit list changed notifications. |
 | P1-12 | Complete JSON-RPC 2.0 behavior, including notifications and batch handling. |
-| P1-13 | Add SPI factories and ServiceLoader metadata. |
-| P1-14 | Define multi-service, multi-adapter, and duplicate-name conflict behavior. |
+| P1-13 | Define multi-service, multi-adapter, and duplicate-name conflict behavior. |
 
 ## P2 Backlog
 
