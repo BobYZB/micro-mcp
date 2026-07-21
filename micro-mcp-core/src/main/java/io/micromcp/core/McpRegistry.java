@@ -38,4 +38,8 @@ public interface McpRegistry {
     PromptDefinition getPrompt(String name);
 
     List<PromptDefinition> listPrompts();
+
+    void addListChangedListener(ListChangedListener listener);
+
+    void removeListChangedListener(ListChangedListener listener);
 }

@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Default thread-safe implementation of McpRegistry using ConcurrentHashMap.
@@ -24,6 +25,9 @@ public final class DefaultMcpRegistry implements McpRegistry {
     private final ConcurrentHashMap<String, PromptDefinition> prompts =
             new ConcurrentHashMap<String, PromptDefinition>();
 
+    private final CopyOnWriteArrayList<ListChangedListener> listChangedListeners =
+            new CopyOnWriteArrayList<ListChangedListener>();
+
     // --- Tools ---
 
     @Override
@@ -32,11 +36,14 @@ public final class DefaultMcpRegistry implements McpRegistry {
             throw new IllegalArgumentException("tool cannot be null");
         }
         tools.put(tool.getName(), tool);
+        notifyListChanged("tools");
     }
 
     @Override
     public void unregisterTool(String name) {
-        tools.remove(name);
+        if (tools.remove(name) != null) {
+            notifyListChanged("tools");
+        }
     }
 
     @Override
@@ -57,6 +64,7 @@ public final class DefaultMcpRegistry implements McpRegistry {
             throw new IllegalArgumentException("resource cannot be null");
         }
         resources.put(resource.getUri(), resource);
+        notifyListChanged("resources");
     }
 
     @Override
@@ -75,6 +83,7 @@ public final class DefaultMcpRegistry implements McpRegistry {
             throw new IllegalArgumentException("resourceTemplate cannot be null");
         }
         resourceTemplates.put(resourceTemplate.getUriTemplate(), resourceTemplate);
+        notifyListChanged("resources");
     }
 
     @Override
@@ -96,6 +105,7 @@ public final class DefaultMcpRegistry implements McpRegistry {
             throw new IllegalArgumentException("prompt cannot be null");
         }
         prompts.put(prompt.getName(), prompt);
+        notifyListChanged("prompts");
     }
 
     @Override
@@ -106,5 +116,23 @@ public final class DefaultMcpRegistry implements McpRegistry {
     @Override
     public List<PromptDefinition> listPrompts() {
         return Collections.unmodifiableList(new ArrayList<PromptDefinition>(prompts.values()));
+    }
+
+    @Override
+    public void addListChangedListener(ListChangedListener listener) {
+        if (listener != null) {
+            listChangedListeners.add(listener);
+        }
+    }
+
+    @Override
+    public void removeListChangedListener(ListChangedListener listener) {
+        listChangedListeners.remove(listener);
+    }
+
+    private void notifyListChanged(String listName) {
+        for (ListChangedListener listener : listChangedListeners) {
+            listener.onListChanged(listName);
+        }
     }
 }

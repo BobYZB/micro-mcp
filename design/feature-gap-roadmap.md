@@ -58,12 +58,12 @@ operational for the built-in implementations.
 | P1-8 | Completed | Validate prompt arguments and render prompt results consistently. | `prompts/list` exposes prompt arguments, `prompts/get` validates required arguments and argument object shape, coerces argument values to strings for renderers, serializes complete prompt content fields, and reports renderer failures as `INVALID_PARAMS`. |
 | P1-9 | Completed | Support resource templates and subscriptions. | The registry supports resource template definitions, `resources/templates/list` returns registered templates, initialize advertises resource subscriptions, and `resources/subscribe` / `resources/unsubscribe` validate and track subscriptions for concrete or template-matched resource URIs. |
 | P1-10 | Completed | Add pagination for list endpoints. | `tools/list`, `resources/list`, `resources/templates/list`, and `prompts/list` support stable offset cursors with `limit`, return `nextCursor` when more results remain, and reject invalid pagination parameters. |
+| P1-11 | Completed | Emit list changed notifications. | Registry mutations notify listeners; the protocol advertises `listChanged` support and queues `notifications/tools/list_changed`, `notifications/resources/list_changed`, and `notifications/prompts/list_changed` messages for transport delivery. |
 
 ## P1 Backlog
 
 | ID | Feature |
 | --- | --- |
-| P1-11 | Emit list changed notifications. |
 | P1-12 | Complete JSON-RPC 2.0 behavior, including notifications and batch handling. |
 | P1-13 | Define multi-service, multi-adapter, and duplicate-name conflict behavior. |
 

@@ -183,4 +183,23 @@ public class McpRegistryTest {
         // original registry should still have only 1 tool
         assertEquals(1, registry.listTools().size());
     }
+
+    @Test
+    public void testListChangedListenerReceivesRegistryChanges() {
+        final List<String> changes = new java.util.ArrayList<String>();
+        registry.addListChangedListener(changes::add);
+
+        registry.registerTool(ToolDefinition.builder().name("t").description("d").build());
+        registry.registerResource(ResourceDefinition.builder().uri("file:///a").name("A").build());
+        registry.registerResourceTemplate(ResourceTemplateDefinition.builder()
+                .uriTemplate("file:///{path}")
+                .name("File")
+                .build());
+        registry.registerPrompt(PromptDefinition.builder().name("p").description("P").build());
+
+        assertEquals("tools", changes.get(0));
+        assertEquals("resources", changes.get(1));
+        assertEquals("resources", changes.get(2));
+        assertEquals("prompts", changes.get(3));
+    }
 }

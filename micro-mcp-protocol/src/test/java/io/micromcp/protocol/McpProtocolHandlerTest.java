@@ -178,6 +178,17 @@ public class McpProtocolHandlerTest {
     }
 
     @Test
+    public void testInitializeAdvertisesListChangedNotifications() {
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "initialize", null));
+
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        Map<?, ?> capabilities = (Map<?, ?>) resultMap.get("capabilities");
+        assertEquals(Boolean.TRUE, ((Map<?, ?>) capabilities.get("tools")).get("listChanged"));
+        assertEquals(Boolean.TRUE, ((Map<?, ?>) capabilities.get("resources")).get("listChanged"));
+        assertEquals(Boolean.TRUE, ((Map<?, ?>) capabilities.get("prompts")).get("listChanged"));
+    }
+
+    @Test
     public void testInitializeReturnsServerInfo() {
         JsonRpcRequest request = buildRequest(1, "initialize", null);
 
@@ -1012,6 +1023,32 @@ public class McpProtocolHandlerTest {
 
         assertNotNull(response.getError());
         assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
+    }
+
+    @Test
+    public void testRegistryChangesQueueListChangedNotifications() {
+        handler.drainPendingNotifications();
+
+        registry.registerTool(ToolDefinition.builder().name("changed_tool").description("Changed").build());
+        registry.registerResource(ResourceDefinition.builder()
+                .uri("file:///changed")
+                .name("Changed")
+                .reader(uri -> ResourceContent.text(uri, "changed"))
+                .build());
+        registry.registerPrompt(PromptDefinition.builder()
+                .name("changed_prompt")
+                .description("Changed")
+                .renderer(args -> PromptResult.of("Changed", Collections.singletonList(
+                        PromptMessage.user(io.micromcp.core.ContentItem.text("changed")))))
+                .build());
+
+        List<JsonRpcRequest> notifications = handler.drainPendingNotifications();
+
+        assertEquals(3, notifications.size());
+        assertEquals("notifications/tools/list_changed", notifications.get(0).getMethod());
+        assertEquals("notifications/resources/list_changed", notifications.get(1).getMethod());
+        assertEquals("notifications/prompts/list_changed", notifications.get(2).getMethod());
+        assertNull(notifications.get(0).getId());
     }
 
     // --- Internal error handling ---

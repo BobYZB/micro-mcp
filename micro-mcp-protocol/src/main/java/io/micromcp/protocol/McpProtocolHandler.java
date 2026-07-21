@@ -3,6 +3,7 @@ package io.micromcp.protocol;
 import io.micromcp.core.ContentItem;
 import io.micromcp.core.InvocationContext;
 import io.micromcp.core.JsonSchema;
+import io.micromcp.core.ListChangedListener;
 import io.micromcp.core.McpRegistry;
 import io.micromcp.core.PromptArgument;
 import io.micromcp.core.PromptDefinition;
@@ -26,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -43,6 +45,8 @@ public class McpProtocolHandler {
     private final Map<String, MethodHandler> handlers = new ConcurrentHashMap<String, MethodHandler>();
     private final Set<String> resourceSubscriptions =
             Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+    private final ConcurrentLinkedQueue<JsonRpcRequest> pendingNotifications =
+            new ConcurrentLinkedQueue<JsonRpcRequest>();
     private static final int DEFAULT_PAGE_LIMIT = 100;
     private final String serverName;
     private final String serverVersion;
@@ -57,6 +61,12 @@ public class McpProtocolHandler {
         this.registry = registry;
         this.serverName = serverName;
         this.serverVersion = serverVersion;
+        this.registry.addListChangedListener(new ListChangedListener() {
+            @Override
+            public void onListChanged(String listName) {
+                enqueueListChangedNotification(listName);
+            }
+        });
         registerBuiltInHandlers();
     }
 
@@ -65,6 +75,22 @@ public class McpProtocolHandler {
      */
     public void registerHandler(String method, MethodHandler handler) {
         handlers.put(method, handler);
+    }
+
+    public List<JsonRpcRequest> drainPendingNotifications() {
+        List<JsonRpcRequest> notifications = new ArrayList<JsonRpcRequest>();
+        JsonRpcRequest notification;
+        while ((notification = pendingNotifications.poll()) != null) {
+            notifications.add(notification);
+        }
+        return notifications;
+    }
+
+    private void enqueueListChangedNotification(String listName) {
+        JsonRpcRequest notification = new JsonRpcRequest();
+        notification.setMethod("notifications/" + listName + "/list_changed");
+        notification.setParams(Collections.<String, Object>emptyMap());
+        pendingNotifications.add(notification);
     }
 
     /**
@@ -213,12 +239,12 @@ public class McpProtocolHandler {
             result.put("protocolVersion", negotiatedProtocolVersion);
 
             Map<String, Object> capabilities = new LinkedHashMap<String, Object>();
-            capabilities.put("tools", Collections.singletonMap("listChanged", false));
+            capabilities.put("tools", Collections.singletonMap("listChanged", true));
             Map<String, Object> resourcesCapability = new LinkedHashMap<String, Object>();
-            resourcesCapability.put("listChanged", false);
+            resourcesCapability.put("listChanged", true);
             resourcesCapability.put("subscribe", true);
             capabilities.put("resources", resourcesCapability);
-            capabilities.put("prompts", Collections.singletonMap("listChanged", false));
+            capabilities.put("prompts", Collections.singletonMap("listChanged", true));
             result.put("capabilities", capabilities);
 
             Map<String, Object> serverInfo = new LinkedHashMap<String, Object>();
