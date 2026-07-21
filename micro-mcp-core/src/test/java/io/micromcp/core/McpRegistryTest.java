@@ -106,6 +106,24 @@ public class McpRegistryTest {
         assertNull(registry.getResource("file:///missing"));
     }
 
+    @Test
+    public void testRegisterAndGetResourceTemplate() {
+        ResourceTemplateDefinition template = ResourceTemplateDefinition.builder()
+                .uriTemplate("file:///{path}")
+                .name("File")
+                .description("File template")
+                .mimeType("text/plain")
+                .build();
+
+        registry.registerResourceTemplate(template);
+
+        ResourceTemplateDefinition found = registry.getResourceTemplate("file:///{path}");
+        assertNotNull(found);
+        assertEquals("File", found.getName());
+        assertEquals("text/plain", found.getMimeType());
+        assertEquals(1, registry.listResourceTemplates().size());
+    }
+
     // --- Prompt registration ---
 
     @Test
@@ -146,6 +164,11 @@ public class McpRegistryTest {
     @Test(expected = IllegalArgumentException.class)
     public void testRegisterNullPromptThrows() {
         registry.registerPrompt(null);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testRegisterNullResourceTemplateThrows() {
+        registry.registerResourceTemplate(null);
     }
 
     @Test

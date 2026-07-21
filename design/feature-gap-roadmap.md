@@ -56,12 +56,12 @@ operational for the built-in implementations.
 | P1-6 | Completed | Support timeout, cancellation, and meaningful progress reporting. | REST invocations use configured HTTP connect/read timeouts, observe `InvocationContext` cancellation before and during request processing, and report deterministic progress milestones through the invocation reporter. |
 | P1-7 | Completed | Discover and register resources and prompts from annotations. | Package scanning registers `@McpResourceSource` / `@McpResource` resources and `@McpPrompt` prompts into the MCP registry alongside tools; discovered resources can be read and discovered prompts can render with annotated arguments. |
 | P1-8 | Completed | Validate prompt arguments and render prompt results consistently. | `prompts/list` exposes prompt arguments, `prompts/get` validates required arguments and argument object shape, coerces argument values to strings for renderers, serializes complete prompt content fields, and reports renderer failures as `INVALID_PARAMS`. |
+| P1-9 | Completed | Support resource templates and subscriptions. | The registry supports resource template definitions, `resources/templates/list` returns registered templates, initialize advertises resource subscriptions, and `resources/subscribe` / `resources/unsubscribe` validate and track subscriptions for concrete or template-matched resource URIs. |
 
 ## P1 Backlog
 
 | ID | Feature |
 | --- | --- |
-| P1-9 | Support resource templates and subscriptions. |
 | P1-10 | Add pagination for list endpoints. |
 | P1-11 | Emit list changed notifications. |
 | P1-12 | Complete JSON-RPC 2.0 behavior, including notifications and batch handling. |

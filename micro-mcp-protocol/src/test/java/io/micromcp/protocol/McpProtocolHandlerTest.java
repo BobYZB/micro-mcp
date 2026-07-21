@@ -10,6 +10,7 @@ import io.micromcp.core.PromptMessage;
 import io.micromcp.core.PromptResult;
 import io.micromcp.core.ResourceContent;
 import io.micromcp.core.ResourceDefinition;
+import io.micromcp.core.ResourceTemplateDefinition;
 import io.micromcp.core.ToolDefinition;
 import io.micromcp.core.ToolResult;
 import org.junit.Before;
@@ -162,6 +163,18 @@ public class McpProtocolHandlerTest {
         Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
         assertTrue(resultMap.containsKey("capabilities"));
         assertNotNull(resultMap.get("capabilities"));
+    }
+
+    @Test
+    public void testInitializeAdvertisesResourceSubscriptions() {
+        JsonRpcRequest request = buildRequest(1, "initialize", null);
+
+        JsonRpcResponse response = handler.handleRequest(request);
+
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        Map<?, ?> capabilities = (Map<?, ?>) resultMap.get("capabilities");
+        Map<?, ?> resources = (Map<?, ?>) capabilities.get("resources");
+        assertEquals(Boolean.TRUE, resources.get("subscribe"));
     }
 
     @Test
@@ -577,6 +590,27 @@ public class McpProtocolHandlerTest {
         assertEquals("App Config", entry.get("name"));
     }
 
+    @Test
+    public void testResourceTemplatesListReturnsRegisteredTemplate() {
+        registry.registerResourceTemplate(ResourceTemplateDefinition.builder()
+                .uriTemplate("file:///{path}")
+                .name("File")
+                .description("File template")
+                .mimeType("text/plain")
+                .build());
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "resources/templates/list", null));
+
+        assertNull(response.getError());
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        List<?> templates = (List<?>) resultMap.get("resourceTemplates");
+        assertEquals(1, templates.size());
+        Map<?, ?> entry = (Map<?, ?>) templates.get(0);
+        assertEquals("file:///{path}", entry.get("uriTemplate"));
+        assertEquals("File", entry.get("name"));
+        assertEquals("text/plain", entry.get("mimeType"));
+    }
+
     // --- resources/read handler ---
 
     @Test
@@ -619,6 +653,57 @@ public class McpProtocolHandlerTest {
 
         assertNotNull(response.getError());
         assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
+    }
+
+    @Test
+    public void testResourcesSubscribeAcceptsRegisteredResource() {
+        registry.registerResource(ResourceDefinition.builder()
+                .uri("file:///config.json")
+                .name("Config")
+                .reader(uri -> ResourceContent.text(uri, "{}"))
+                .build());
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("uri", "file:///config.json");
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "resources/subscribe", params));
+
+        assertNull(response.getError());
+        assertNotNull(response.getResult());
+    }
+
+    @Test
+    public void testResourcesSubscribeAcceptsTemplateMatchedUri() {
+        registry.registerResourceTemplate(ResourceTemplateDefinition.builder()
+                .uriTemplate("file:///{path}")
+                .name("File")
+                .build());
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("uri", "file:///dynamic/config.json");
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "resources/subscribe", params));
+
+        assertNull(response.getError());
+    }
+
+    @Test
+    public void testResourcesSubscribeRejectsUnknownUri() {
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("uri", "file:///missing.json");
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "resources/subscribe", params));
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
+    }
+
+    @Test
+    public void testResourcesUnsubscribeReturnsSuccess() {
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("uri", "file:///anything.json");
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "resources/unsubscribe", params));
+
+        assertNull(response.getError());
     }
 
     // --- prompts/list handler ---

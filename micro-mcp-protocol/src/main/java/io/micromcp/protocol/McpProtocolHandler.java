@@ -11,6 +11,7 @@ import io.micromcp.core.PromptResult;
 import io.micromcp.core.ResourceContent;
 import io.micromcp.core.ResourceDefinition;
 import io.micromcp.core.ResourceReadException;
+import io.micromcp.core.ResourceTemplateDefinition;
 import io.micromcp.core.ToolDefinition;
 import io.micromcp.core.ToolInvocationException;
 import io.micromcp.core.ToolResult;
@@ -23,6 +24,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -38,6 +40,8 @@ public class McpProtocolHandler {
 
     private final McpRegistry registry;
     private final Map<String, MethodHandler> handlers = new ConcurrentHashMap<String, MethodHandler>();
+    private final Set<String> resourceSubscriptions =
+            Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private final String serverName;
     private final String serverVersion;
     private volatile LifecycleState lifecycleState = LifecycleState.NEW;
@@ -114,7 +118,10 @@ public class McpProtocolHandler {
         handlers.put("tools/list", new ToolsListHandler());
         handlers.put("tools/call", new ToolsCallHandler());
         handlers.put("resources/list", new ResourcesListHandler());
+        handlers.put("resources/templates/list", new ResourceTemplatesListHandler());
         handlers.put("resources/read", new ResourcesReadHandler());
+        handlers.put("resources/subscribe", new ResourcesSubscribeHandler());
+        handlers.put("resources/unsubscribe", new ResourcesUnsubscribeHandler());
         handlers.put("prompts/list", new PromptsListHandler());
         handlers.put("prompts/get", new PromptsGetHandler());
     }
@@ -160,7 +167,10 @@ public class McpProtocolHandler {
 
             Map<String, Object> capabilities = new LinkedHashMap<String, Object>();
             capabilities.put("tools", Collections.singletonMap("listChanged", false));
-            capabilities.put("resources", Collections.singletonMap("listChanged", false));
+            Map<String, Object> resourcesCapability = new LinkedHashMap<String, Object>();
+            resourcesCapability.put("listChanged", false);
+            resourcesCapability.put("subscribe", true);
+            capabilities.put("resources", resourcesCapability);
             capabilities.put("prompts", Collections.singletonMap("listChanged", false));
             result.put("capabilities", capabilities);
 
@@ -481,6 +491,35 @@ public class McpProtocolHandler {
     }
 
     // -------------------------------------------------------------------------
+    // resources/templates/list
+    // -------------------------------------------------------------------------
+
+    private final class ResourceTemplatesListHandler implements MethodHandler {
+        @Override
+        public Object handle(Map<String, Object> params) throws JsonRpcException {
+            List<ResourceTemplateDefinition> defs = registry.listResourceTemplates();
+            List<Map<String, Object>> templates = new ArrayList<Map<String, Object>>(defs.size());
+
+            for (ResourceTemplateDefinition def : defs) {
+                Map<String, Object> entry = new LinkedHashMap<String, Object>();
+                entry.put("uriTemplate", def.getUriTemplate());
+                entry.put("name", def.getName());
+                if (def.getDescription() != null) {
+                    entry.put("description", def.getDescription());
+                }
+                if (def.getMimeType() != null) {
+                    entry.put("mimeType", def.getMimeType());
+                }
+                templates.add(entry);
+            }
+
+            Map<String, Object> result = new HashMap<String, Object>();
+            result.put("resourceTemplates", templates);
+            return result;
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // resources/read
     // -------------------------------------------------------------------------
 
@@ -523,6 +562,78 @@ public class McpProtocolHandler {
             result.put("contents", Collections.singletonList(contentEntry));
             return result;
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // resources/subscribe
+    // -------------------------------------------------------------------------
+
+    private final class ResourcesSubscribeHandler implements MethodHandler {
+        @Override
+        public Object handle(Map<String, Object> params) throws JsonRpcException {
+            String uri = requiredStringParam(params, "uri");
+            if (!isKnownResourceUri(uri)) {
+                throw new JsonRpcException(new JsonRpcError(
+                        JsonRpcError.INVALID_PARAMS, "Resource not found: " + uri));
+            }
+            resourceSubscriptions.add(uri);
+            return Collections.emptyMap();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // resources/unsubscribe
+    // -------------------------------------------------------------------------
+
+    private final class ResourcesUnsubscribeHandler implements MethodHandler {
+        @Override
+        public Object handle(Map<String, Object> params) throws JsonRpcException {
+            String uri = requiredStringParam(params, "uri");
+            resourceSubscriptions.remove(uri);
+            return Collections.emptyMap();
+        }
+    }
+
+    private String requiredStringParam(Map<String, Object> params, String name) throws JsonRpcException {
+        if (params == null || !params.containsKey(name)) {
+            throw new JsonRpcException(new JsonRpcError(
+                    JsonRpcError.INVALID_PARAMS, "Missing required param: " + name));
+        }
+        return String.valueOf(params.get(name));
+    }
+
+    private boolean isKnownResourceUri(String uri) {
+        if (registry.getResource(uri) != null) {
+            return true;
+        }
+        for (ResourceTemplateDefinition template : registry.listResourceTemplates()) {
+            if (matchesUriTemplate(template.getUriTemplate(), uri)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean matchesUriTemplate(String uriTemplate, String uri) {
+        StringBuilder regex = new StringBuilder();
+        regex.append("^");
+        boolean inVariable = false;
+        for (int i = 0; i < uriTemplate.length(); i++) {
+            char ch = uriTemplate.charAt(i);
+            if (ch == '{') {
+                inVariable = true;
+                regex.append(".+");
+            } else if (ch == '}') {
+                inVariable = false;
+            } else if (!inVariable) {
+                if ("\\.[]{}()+-^$?|*".indexOf(ch) >= 0) {
+                    regex.append("\\");
+                }
+                regex.append(ch);
+            }
+        }
+        regex.append("$");
+        return uri.matches(regex.toString());
     }
 
     // -------------------------------------------------------------------------

@@ -18,6 +18,9 @@ public final class DefaultMcpRegistry implements McpRegistry {
     private final ConcurrentHashMap<String, ResourceDefinition> resources =
             new ConcurrentHashMap<String, ResourceDefinition>();
 
+    private final ConcurrentHashMap<String, ResourceTemplateDefinition> resourceTemplates =
+            new ConcurrentHashMap<String, ResourceTemplateDefinition>();
+
     private final ConcurrentHashMap<String, PromptDefinition> prompts =
             new ConcurrentHashMap<String, PromptDefinition>();
 
@@ -64,6 +67,25 @@ public final class DefaultMcpRegistry implements McpRegistry {
     @Override
     public List<ResourceDefinition> listResources() {
         return Collections.unmodifiableList(new ArrayList<ResourceDefinition>(resources.values()));
+    }
+
+    @Override
+    public void registerResourceTemplate(ResourceTemplateDefinition resourceTemplate) {
+        if (resourceTemplate == null) {
+            throw new IllegalArgumentException("resourceTemplate cannot be null");
+        }
+        resourceTemplates.put(resourceTemplate.getUriTemplate(), resourceTemplate);
+    }
+
+    @Override
+    public ResourceTemplateDefinition getResourceTemplate(String uriTemplate) {
+        return resourceTemplates.get(uriTemplate);
+    }
+
+    @Override
+    public List<ResourceTemplateDefinition> listResourceTemplates() {
+        return Collections.unmodifiableList(
+                new ArrayList<ResourceTemplateDefinition>(resourceTemplates.values()));
     }
 
     // --- Prompts ---

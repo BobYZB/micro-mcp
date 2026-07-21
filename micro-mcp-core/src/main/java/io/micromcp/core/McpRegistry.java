@@ -25,6 +25,12 @@ public interface McpRegistry {
 
     List<ResourceDefinition> listResources();
 
+    void registerResourceTemplate(ResourceTemplateDefinition resourceTemplate);
+
+    ResourceTemplateDefinition getResourceTemplate(String uriTemplate);
+
+    List<ResourceTemplateDefinition> listResourceTemplates();
+
     // --- Prompts ---
 
     void registerPrompt(PromptDefinition prompt);
