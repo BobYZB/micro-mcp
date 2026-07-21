@@ -94,6 +94,20 @@ public class ToolInvokerTest {
         assertNull(capturedTotal[0]);
     }
 
+    @Test
+    public void testInvocationContextReportsCancellation() {
+        InvocationContext ctx = InvocationContext.withCancellation(() -> true);
+
+        assertTrue(ctx.isCancelled());
+    }
+
+    @Test(expected = ToolInvocationException.class)
+    public void testThrowIfCancelledThrowsToolInvocationException() throws ToolInvocationException {
+        InvocationContext ctx = InvocationContext.withCancellation(() -> true);
+
+        ctx.throwIfCancelled();
+    }
+
     // --- Error handling ---
 
     @Test(expected = ToolInvocationException.class)

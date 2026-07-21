@@ -53,12 +53,12 @@ operational for the built-in implementations.
 | P1-3 | Completed | Map REST requests correctly, including path/query/header/cookie/body parameters. | REST invocations encode path/query values, route header and cookie parameters to request headers, and build request bodies from only body arguments after consuming path/query/header/cookie values. |
 | P1-4 | Completed | Use structured JSON serialization for request and response bodies. | REST invocations serialize request bodies with Gson instead of hand-built strings, preserve nested values and escaping, support non-flattened `body` payloads, and normalize JSON response bodies before returning text content. |
 | P1-5 | Completed | Preserve REST response status, headers where useful, content type, and structured output. | HTTP responses preserve status code, content type, response headers, and parsed response body in `ToolResult.structuredContent`; protocol `tools/call` serializes `structuredContent` and content MIME types. |
+| P1-6 | Completed | Support timeout, cancellation, and meaningful progress reporting. | REST invocations use configured HTTP connect/read timeouts, observe `InvocationContext` cancellation before and during request processing, and report deterministic progress milestones through the invocation reporter. |
 
 ## P1 Backlog
 
 | ID | Feature |
 | --- | --- |
-| P1-6 | Support timeout, cancellation, and meaningful progress reporting. |
 | P1-7 | Discover and register resources and prompts from annotations. |
 | P1-8 | Validate prompt arguments and render prompt results consistently. |
 | P1-9 | Support resource templates and subscriptions. |

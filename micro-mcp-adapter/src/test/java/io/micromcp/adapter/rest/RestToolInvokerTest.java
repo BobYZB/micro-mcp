@@ -3,6 +3,7 @@ package io.micromcp.adapter.rest;
 import com.google.gson.JsonParser;
 import io.micromcp.adapter.AdapterConfig;
 import io.micromcp.core.InvocationContext;
+import io.micromcp.core.ToolInvocationException;
 import io.micromcp.core.ToolResult;
 import org.junit.Test;
 
@@ -405,6 +406,77 @@ public class RestToolInvokerTest {
             @SuppressWarnings("unchecked")
             Map<String, List<String>> headers = (Map<String, List<String>>) structured.get("headers");
             assertTrue(headerValues(headers, "X-RateLimit-Remaining").contains("99"));
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    public void testInvokerReportsMeaningfulProgress() throws Exception {
+        MockHttpServer server = new MockHttpServer(200, "ok");
+        server.start();
+        try {
+            RestEndpointDescriptor descriptor = RestEndpointDescriptor.builder()
+                    .httpMethod("GET")
+                    .path("/api/items")
+                    .build();
+
+            AdapterConfig config = new AdapterConfig();
+            config.setBaseUrl("http://127.0.0.1:" + server.getPort());
+
+            final int[] reports = {0};
+            final double[] lastProgress = {-1.0};
+            InvocationContext context = InvocationContext.withProgress("progress-1", (progress, total) -> {
+                reports[0]++;
+                lastProgress[0] = progress;
+                assertEquals(Double.valueOf(4.0), total);
+            });
+
+            new RestToolInvoker(descriptor, config)
+                    .invoke(Collections.<String, Object>emptyMap(), context);
+
+            assertTrue(reports[0] >= 5);
+            assertEquals(4.0, lastProgress[0], 0.0);
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test(expected = ToolInvocationException.class)
+    public void testInvokerStopsWhenCancelled() throws Exception {
+        RestEndpointDescriptor descriptor = RestEndpointDescriptor.builder()
+                .httpMethod("GET")
+                .path("/api/items")
+                .build();
+
+        AdapterConfig config = new AdapterConfig();
+        config.setBaseUrl("http://127.0.0.1:1");
+
+        new RestToolInvoker(descriptor, config)
+                .invoke(Collections.<String, Object>emptyMap(),
+                        InvocationContext.withCancellation(() -> true));
+    }
+
+    @Test
+    public void testInvokerHonorsReadTimeout() throws Exception {
+        MockHttpServer server = new MockHttpServer(200, "slow");
+        server.setResponseDelayMillis(500);
+        server.start();
+        try {
+            RestEndpointDescriptor descriptor = RestEndpointDescriptor.builder()
+                    .httpMethod("GET")
+                    .path("/api/slow")
+                    .build();
+
+            AdapterConfig config = new AdapterConfig();
+            config.setBaseUrl("http://127.0.0.1:" + server.getPort());
+            config.setReadTimeout(100);
+
+            ToolResult result = new RestToolInvoker(descriptor, config)
+                    .invoke(Collections.<String, Object>emptyMap(), InvocationContext.empty());
+
+            assertTrue(result.isError());
+            assertEquals(-1, result.getStructuredContent().get("statusCode"));
         } finally {
             server.stop();
         }

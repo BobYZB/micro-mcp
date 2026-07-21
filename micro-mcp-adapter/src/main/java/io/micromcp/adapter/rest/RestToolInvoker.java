@@ -45,6 +45,8 @@ public class RestToolInvoker implements ToolInvoker {
     @Override
     public ToolResult invoke(Map<String, Object> arguments, InvocationContext ctx)
             throws ToolInvocationException {
+        ctx.throwIfCancelled();
+        reportProgress(ctx, 0.0, 4.0);
 
         // 1. Build path — substitute PATH parameters
         String path = descriptor.getPath();
@@ -59,6 +61,8 @@ public class RestToolInvoker implements ToolInvoker {
                 path = path.replace("{" + param.getName() + "}", encodePathSegment(strValue));
             }
         }
+        ctx.throwIfCancelled();
+        reportProgress(ctx, 1.0, 4.0);
 
         // 2. Build query string — append QUERY parameters
         StringBuilder queryString = new StringBuilder();
@@ -80,6 +84,8 @@ public class RestToolInvoker implements ToolInvoker {
         if (queryString.length() > 0) {
             url = url + (url.indexOf('?') >= 0 ? "&" : "?") + queryString;
         }
+        ctx.throwIfCancelled();
+        reportProgress(ctx, 2.0, 4.0);
 
         // 3. Build headers and cookies
         for (RestParameter param : descriptor.getParameters()) {
@@ -123,26 +129,33 @@ public class RestToolInvoker implements ToolInvoker {
                 requestBody = buildJsonValue(body);
             }
         }
+        ctx.throwIfCancelled();
+        reportProgress(ctx, 3.0, 4.0);
 
         // 5. Execute HTTP request
         log.debug("Invoking {} {}", descriptor.getHttpMethod(), url);
         SimpleHttpClient.HttpResponse response = httpClient.execute(
                 descriptor.getHttpMethod(), url, requestBody, contentType, requestHeaders);
+        ctx.throwIfCancelled();
 
         // 6. Map HTTP response to ToolResult
         String responseText = serializeResponseBody(response.getBody());
         Map<String, Object> structuredContent = buildStructuredResponse(response);
         if (response.isSuccess()) {
-            return ToolResult.of(Collections.singletonList(
+            ToolResult result = ToolResult.of(Collections.singletonList(
                     ContentItem.text(responseText, response.getContentType())),
                     false,
                     structuredContent);
+            reportProgress(ctx, 4.0, 4.0);
+            return result;
         } else {
             String errorMsg = "HTTP " + response.getStatusCode() + ": " + responseText;
-            return ToolResult.of(Collections.singletonList(
+            ToolResult result = ToolResult.of(Collections.singletonList(
                     ContentItem.text(errorMsg, response.getContentType())),
                     true,
                     structuredContent);
+            reportProgress(ctx, 4.0, 4.0);
+            return result;
         }
     }
 
@@ -209,5 +222,9 @@ public class RestToolInvoker implements ToolInvoker {
         } catch (Exception e) {
             throw new ToolInvocationException("Failed to encode REST parameter", e);
         }
+    }
+
+    private void reportProgress(InvocationContext ctx, double progress, double total) {
+        ctx.getReporter().report(progress, total);
     }
 }

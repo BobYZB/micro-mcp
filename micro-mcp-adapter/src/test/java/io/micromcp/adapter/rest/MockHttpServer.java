@@ -32,6 +32,7 @@ public class MockHttpServer {
     private volatile String lastRequestMethod = "";
     private volatile String lastRequestBody = "";
     private volatile Map<String, List<String>> lastRequestHeaders;
+    private volatile long responseDelayMillis = 0L;
 
     public MockHttpServer(int statusCode, String responseBody) throws IOException {
         this.statusCode = statusCode;
@@ -49,6 +50,7 @@ public class MockHttpServer {
                 lastRequestMethod = exchange.getRequestMethod();
                 lastRequestHeaders = exchange.getRequestHeaders();
                 lastRequestBody = readBody(exchange.getRequestBody());
+                delayIfConfigured();
                 byte[] bytes = responseBody.getBytes("UTF-8");
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 for (Map.Entry<String, String> header : responseHeaders.entrySet()) {
@@ -71,6 +73,10 @@ public class MockHttpServer {
 
     public void addResponseHeader(String name, String value) {
         responseHeaders.put(name, value);
+    }
+
+    public void setResponseDelayMillis(long responseDelayMillis) {
+        this.responseDelayMillis = responseDelayMillis;
     }
 
     public int getPort() {
@@ -109,5 +115,16 @@ public class MockHttpServer {
             body.append(new String(buffer, 0, read, "UTF-8"));
         }
         return body.toString();
+    }
+
+    private void delayIfConfigured() {
+        if (responseDelayMillis <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(responseDelayMillis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

@@ -1,5 +1,7 @@
 package io.micromcp.core;
 
+import java.util.function.BooleanSupplier;
+
 /**
  * Context passed to a tool invocation, carrying progress reporting capability
  * and the optional progress token from the MCP client request.
@@ -15,17 +17,20 @@ public final class InvocationContext {
 
     private final String progressToken;
     private final ProgressReporter reporter;
+    private final BooleanSupplier cancellationSignal;
 
-    private InvocationContext(String progressToken, ProgressReporter reporter) {
+    private InvocationContext(String progressToken, ProgressReporter reporter,
+                              BooleanSupplier cancellationSignal) {
         this.progressToken = progressToken;
         this.reporter = reporter;
+        this.cancellationSignal = cancellationSignal;
     }
 
     /**
      * Creates a context with no progress tracking.
      */
     public static InvocationContext empty() {
-        return new InvocationContext(null, NO_OP_REPORTER);
+        return new InvocationContext(null, NO_OP_REPORTER, () -> false);
     }
 
     /**
@@ -35,7 +40,17 @@ public final class InvocationContext {
      * @param reporter      callback that sends notifications/progress to the client
      */
     public static InvocationContext withProgress(String progressToken, ProgressReporter reporter) {
-        return new InvocationContext(progressToken, reporter);
+        return new InvocationContext(progressToken, reporter, () -> false);
+    }
+
+    public static InvocationContext withCancellation(BooleanSupplier cancellationSignal) {
+        return new InvocationContext(null, NO_OP_REPORTER, cancellationSignal);
+    }
+
+    public static InvocationContext withProgressAndCancellation(String progressToken,
+                                                               ProgressReporter reporter,
+                                                               BooleanSupplier cancellationSignal) {
+        return new InvocationContext(progressToken, reporter, cancellationSignal);
     }
 
     /**
@@ -50,5 +65,15 @@ public final class InvocationContext {
      */
     public ProgressReporter getReporter() {
         return reporter;
+    }
+
+    public boolean isCancelled() {
+        return cancellationSignal.getAsBoolean();
+    }
+
+    public void throwIfCancelled() throws ToolInvocationException {
+        if (isCancelled()) {
+            throw new ToolInvocationException("Invocation cancelled");
+        }
     }
 }
