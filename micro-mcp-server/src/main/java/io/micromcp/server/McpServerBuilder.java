@@ -167,15 +167,15 @@ public class McpServerBuilder {
                 ScanResult result = classScanner.scan(basePackage);
                 List<ToolDefinition> tools = adapter.discoverTools(result.getToolClasses());
                 for (ToolDefinition tool : tools) {
-                    registry.registerTool(tool);
+                    registerTool(registry, tool, "package scan " + basePackage);
                 }
                 List<ResourceDefinition> resources = adapter.discoverResources(result.getResourceClasses());
                 for (ResourceDefinition resource : resources) {
-                    registry.registerResource(resource);
+                    registerResource(registry, resource, "package scan " + basePackage);
                 }
                 List<PromptDefinition> prompts = adapter.discoverPrompts(result.getPromptClasses());
                 for (PromptDefinition prompt : prompts) {
-                    registry.registerPrompt(prompt);
+                    registerPrompt(registry, prompt, "package scan " + basePackage);
                 }
             } catch (Exception e) {
                 throw new IllegalStateException("Failed to scan package: " + basePackage, e);
@@ -185,9 +185,33 @@ public class McpServerBuilder {
         for (String specJson : openApiSpecs) {
             List<ToolDefinition> tools = restAdapter.discoverOpenApiTools(specJson);
             for (ToolDefinition tool : tools) {
-                registry.registerTool(tool);
+                registerTool(registry, tool, "OpenAPI spec");
             }
         }
+    }
+
+    private void registerTool(McpRegistry registry, ToolDefinition tool, String source) {
+        if (registry.getTool(tool.getName()) != null) {
+            throw new IllegalStateException("Duplicate tool name '" + tool.getName()
+                    + "' discovered from " + source);
+        }
+        registry.registerTool(tool);
+    }
+
+    private void registerResource(McpRegistry registry, ResourceDefinition resource, String source) {
+        if (registry.getResource(resource.getUri()) != null) {
+            throw new IllegalStateException("Duplicate resource URI '" + resource.getUri()
+                    + "' discovered from " + source);
+        }
+        registry.registerResource(resource);
+    }
+
+    private void registerPrompt(McpRegistry registry, PromptDefinition prompt, String source) {
+        if (registry.getPrompt(prompt.getName()) != null) {
+            throw new IllegalStateException("Duplicate prompt name '" + prompt.getName()
+                    + "' discovered from " + source);
+        }
+        registry.registerPrompt(prompt);
     }
 
     private List<String> effectiveScanPackages() {

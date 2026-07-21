@@ -114,6 +114,62 @@ public class McpServerTest {
                 prompt.getRenderer().render(args).getMessages().get(0).getContent().getText());
     }
 
+    @Test(expected = IllegalStateException.class)
+    public void testBuilderRejectsDuplicateToolNamesAcrossSources() {
+        AdapterConfig config = new AdapterConfig();
+        config.setBaseUrl("http://localhost:8080");
+        String openApi = "{"
+                + "\"openapi\":\"3.0.3\","
+                + "\"paths\":{\"/users/{id}\":{\"get\":{"
+                + "\"operationId\":\"users_get\","
+                + "\"summary\":\"Duplicate user tool\""
+                + "}}}"
+                + "}";
+
+        McpServer.builder()
+                .transport(stubTransport())
+                .restAdapter(config)
+                .scanPackage("io.micromcp.server.fixture")
+                .openApiSpec(openApi)
+                .build();
+    }
+
+    @Test(expected = IllegalStateException.class)
+    public void testBuilderRejectsDuplicateResourceUrisAcrossSources() {
+        AdapterConfig config = new AdapterConfig();
+        config.setBaseUrl("http://localhost:8080");
+        McpRegistry registry = new DefaultMcpRegistry();
+        registry.registerResource(ResourceDefinition.builder()
+                .uri("config://server")
+                .name("Existing")
+                .build());
+
+        McpServer.builder()
+                .transport(stubTransport())
+                .registry(registry)
+                .restAdapter(config)
+                .scanPackage("io.micromcp.server.fixture")
+                .build();
+    }
+
+    @Test(expected = IllegalStateException.class)
+    public void testBuilderRejectsDuplicatePromptNamesAcrossSources() {
+        AdapterConfig config = new AdapterConfig();
+        config.setBaseUrl("http://localhost:8080");
+        McpRegistry registry = new DefaultMcpRegistry();
+        registry.registerPrompt(PromptDefinition.builder()
+                .name("welcome")
+                .description("Existing")
+                .build());
+
+        McpServer.builder()
+                .transport(stubTransport())
+                .registry(registry)
+                .restAdapter(config)
+                .scanPackage("io.micromcp.server.fixture")
+                .build();
+    }
+
     @Test
     public void testBuilderUsesScanPackagesFromRestConfig() {
         AdapterConfig config = new AdapterConfig();
