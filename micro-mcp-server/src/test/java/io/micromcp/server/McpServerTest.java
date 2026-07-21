@@ -25,6 +25,7 @@ import java.util.Map;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -315,6 +316,43 @@ public class McpServerTest {
                 response.contains("\"error\""));
         assertTrue("Expected -32700 (PARSE_ERROR), got: " + response,
                 response.contains("-32700"));
+    }
+
+    @Test
+    public void testBatchRequestRoutedThroughCodecAndHandler() throws Exception {
+        RecordingStubTransport recordingTransport = new RecordingStubTransport();
+        server = McpServer.builder()
+                .transport(recordingTransport)
+                .build();
+        server.start();
+
+        String json = "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"},"
+                + "{\"jsonrpc\":\"2.0\",\"method\":\"ping\"},"
+                + "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}]";
+        String response = recordingTransport.simulateIncomingMessage(new MessageContext(
+                "session-1", json, null, System.currentTimeMillis()));
+
+        assertNotNull(response);
+        assertTrue(response.startsWith("["));
+        assertTrue(response.contains("\"id\":1"));
+        assertTrue(response.contains("\"id\":2"));
+    }
+
+    @Test
+    public void testNotificationOnlyMessageReturnsNoResponse() throws Exception {
+        RecordingStubTransport recordingTransport = new RecordingStubTransport();
+        server = McpServer.builder()
+                .transport(recordingTransport)
+                .build();
+        server.start();
+
+        String response = recordingTransport.simulateIncomingMessage(new MessageContext(
+                "session-1",
+                "{\"jsonrpc\":\"2.0\",\"method\":\"ping\"}",
+                null,
+                System.currentTimeMillis()));
+
+        assertNull(response);
     }
 
     // --- Real SSE transport integration ---

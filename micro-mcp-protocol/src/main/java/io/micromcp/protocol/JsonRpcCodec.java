@@ -8,6 +8,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonPrimitive;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -34,17 +36,59 @@ public class JsonRpcCodec {
             throw new JsonRpcException(new JsonRpcError(JsonRpcError.PARSE_ERROR, "Request is null or empty"));
         }
 
-        JsonObject obj;
+        JsonElement element;
         try {
-            obj = gson.fromJson(json, JsonObject.class);
+            element = gson.fromJson(json, JsonElement.class);
         } catch (JsonParseException e) {
             throw new JsonRpcException(new JsonRpcError(JsonRpcError.PARSE_ERROR, "Parse error: " + e.getMessage()));
         }
 
-        if (obj == null) {
+        if (element == null || element.isJsonNull()) {
             throw new JsonRpcException(new JsonRpcError(JsonRpcError.PARSE_ERROR, "Parse error: null JSON object"));
         }
+        if (!element.isJsonObject()) {
+            throw new JsonRpcException(new JsonRpcError(JsonRpcError.INVALID_REQUEST, "Request must be a JSON object"));
+        }
+        return decodeRequestObject(element.getAsJsonObject());
+    }
 
+    public List<JsonRpcRequest> decodeRequests(String json) throws JsonRpcException {
+        if (json == null || json.isEmpty()) {
+            throw new JsonRpcException(new JsonRpcError(JsonRpcError.PARSE_ERROR, "Request is null or empty"));
+        }
+
+        JsonElement element;
+        try {
+            element = gson.fromJson(json, JsonElement.class);
+        } catch (JsonParseException e) {
+            throw new JsonRpcException(new JsonRpcError(JsonRpcError.PARSE_ERROR, "Parse error: " + e.getMessage()));
+        }
+
+        if (element == null || element.isJsonNull()) {
+            throw new JsonRpcException(new JsonRpcError(JsonRpcError.PARSE_ERROR, "Parse error: null JSON"));
+        }
+        if (element.isJsonArray()) {
+            if (element.getAsJsonArray().size() == 0) {
+                throw new JsonRpcException(new JsonRpcError(JsonRpcError.INVALID_REQUEST, "Batch request cannot be empty"));
+            }
+            List<JsonRpcRequest> requests = new ArrayList<JsonRpcRequest>();
+            for (JsonElement item : element.getAsJsonArray()) {
+                if (!item.isJsonObject()) {
+                    throw new JsonRpcException(new JsonRpcError(JsonRpcError.INVALID_REQUEST, "Batch item must be an object"));
+                }
+                requests.add(decodeRequestObject(item.getAsJsonObject()));
+            }
+            return requests;
+        }
+        if (!element.isJsonObject()) {
+            throw new JsonRpcException(new JsonRpcError(JsonRpcError.INVALID_REQUEST, "Request must be a JSON object"));
+        }
+        List<JsonRpcRequest> requests = new ArrayList<JsonRpcRequest>();
+        requests.add(decodeRequestObject(element.getAsJsonObject()));
+        return requests;
+    }
+
+    private JsonRpcRequest decodeRequestObject(JsonObject obj) throws JsonRpcException {
         // method is required
         if (!obj.has("method") || obj.get("method").isJsonNull()) {
             throw new JsonRpcException(new JsonRpcError(JsonRpcError.INVALID_REQUEST, "Missing required field: method"));
@@ -99,6 +143,10 @@ public class JsonRpcCodec {
             obj.add("result", gson.toJsonTree(response.getResult()));
         }
         return gsonWithNulls.toJson(obj);
+    }
+
+    public String encodeResponses(List<JsonRpcResponse> responses) {
+        return gsonWithNulls.toJson(responses);
     }
 
     /**

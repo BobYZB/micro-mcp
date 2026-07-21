@@ -254,6 +254,32 @@ public class McpProtocolHandlerTest {
         assertNull(response.getError());
     }
 
+    @Test
+    public void testNotificationReturnsNoResponse() {
+        McpProtocolHandler fresh = new McpProtocolHandler(registry);
+        JsonRpcResponse initialize = fresh.handleRequest(buildRequest(1, "initialize", null));
+
+        JsonRpcResponse notificationResponse =
+                fresh.handleRequest(buildRequest(null, "notifications/initialized", null));
+
+        assertNull(initialize.getError());
+        assertNull(notificationResponse);
+    }
+
+    @Test
+    public void testBatchHandlingReturnsResponsesAndFiltersNotifications() {
+        List<JsonRpcRequest> requests = new java.util.ArrayList<JsonRpcRequest>();
+        requests.add(buildRequest(1, "ping", null));
+        requests.add(buildRequest(null, "ping", null));
+        requests.add(buildRequest(2, "tools/list", null));
+
+        List<JsonRpcResponse> responses = handler.handleBatch(requests);
+
+        assertEquals(2, responses.size());
+        assertEquals(1, responses.get(0).getId());
+        assertEquals(2, responses.get(1).getId());
+    }
+
     // --- tools/list handler ---
 
     @Test

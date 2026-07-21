@@ -59,12 +59,12 @@ operational for the built-in implementations.
 | P1-9 | Completed | Support resource templates and subscriptions. | The registry supports resource template definitions, `resources/templates/list` returns registered templates, initialize advertises resource subscriptions, and `resources/subscribe` / `resources/unsubscribe` validate and track subscriptions for concrete or template-matched resource URIs. |
 | P1-10 | Completed | Add pagination for list endpoints. | `tools/list`, `resources/list`, `resources/templates/list`, and `prompts/list` support stable offset cursors with `limit`, return `nextCursor` when more results remain, and reject invalid pagination parameters. |
 | P1-11 | Completed | Emit list changed notifications. | Registry mutations notify listeners; the protocol advertises `listChanged` support and queues `notifications/tools/list_changed`, `notifications/resources/list_changed`, and `notifications/prompts/list_changed` messages for transport delivery. |
+| P1-12 | Completed | Complete JSON-RPC 2.0 behavior, including notifications and batch handling. | Parsed notifications return no response, valid JSON-RPC batches decode and execute in order, batch responses omit notification results, server message handling encodes response arrays for batch requests, and invalid parse/request input still returns standard errors. |
 
 ## P1 Backlog
 
 | ID | Feature |
 | --- | --- |
-| P1-12 | Complete JSON-RPC 2.0 behavior, including notifications and batch handling. |
 | P1-13 | Define multi-service, multi-adapter, and duplicate-name conflict behavior. |
 
 ## P2 Backlog

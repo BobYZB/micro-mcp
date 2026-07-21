@@ -113,9 +113,9 @@ public class McpServer implements Lifecycle {
     // -------------------------------------------------------------------------
 
     private String handleRawMessage(String rawJson) {
-        JsonRpcRequest request;
+        List<JsonRpcRequest> requests;
         try {
-            request = codec.decodeRequest(rawJson);
+            requests = codec.decodeRequests(rawJson);
         } catch (JsonRpcException e) {
             // Parse / invalid request error — id is unknown, use null
             JsonRpcResponse errorResponse = new JsonRpcResponse();
@@ -124,7 +124,13 @@ public class McpServer implements Lifecycle {
             return codec.encodeResponse(errorResponse);
         }
 
-        JsonRpcResponse response = protocolHandler.handleRequest(request);
-        return codec.encodeResponse(response);
+        List<JsonRpcResponse> responses = protocolHandler.handleBatch(requests);
+        if (responses.isEmpty()) {
+            return null;
+        }
+        if (requests.size() == 1) {
+            return codec.encodeResponse(responses.get(0));
+        }
+        return codec.encodeResponses(responses);
     }
 }

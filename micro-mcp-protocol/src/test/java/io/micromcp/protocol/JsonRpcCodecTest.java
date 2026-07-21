@@ -4,6 +4,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
@@ -74,6 +75,35 @@ public class JsonRpcCodecTest {
         JsonRpcRequest request = codec.decodeRequest(json);
 
         assertNull(request.getParams());
+    }
+
+    @Test
+    public void testDecodeBatchRequests() throws JsonRpcException {
+        String json = "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"},"
+                + "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}]";
+
+        List<JsonRpcRequest> requests = codec.decodeRequests(json);
+
+        assertEquals(2, requests.size());
+        assertEquals("ping", requests.get(0).getMethod());
+        assertEquals("tools/list", requests.get(1).getMethod());
+    }
+
+    @Test
+    public void testDecodeSingleAsRequestList() throws JsonRpcException {
+        List<JsonRpcRequest> requests = codec.decodeRequests("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}");
+
+        assertEquals(1, requests.size());
+        assertEquals("ping", requests.get(0).getMethod());
+    }
+
+    @Test
+    public void testDecodeEmptyBatchReturnsInvalidRequest() {
+        try {
+            codec.decodeRequests("[]");
+        } catch (JsonRpcException e) {
+            assertEquals(JsonRpcError.INVALID_REQUEST, e.getError().getCode());
+        }
     }
 
     @Test(expected = JsonRpcException.class)
@@ -161,6 +191,22 @@ public class JsonRpcCodecTest {
         assertNotNull(json);
         assertTrue(json.contains("\"id\""));
         assertTrue(json.contains("null"));
+    }
+
+    @Test
+    public void testEncodeBatchResponses() {
+        JsonRpcResponse first = new JsonRpcResponse();
+        first.setId(1);
+        first.setResult("one");
+        JsonRpcResponse second = new JsonRpcResponse();
+        second.setId(2);
+        second.setResult("two");
+
+        String json = codec.encodeResponses(java.util.Arrays.asList(first, second));
+
+        assertTrue(json.startsWith("["));
+        assertTrue(json.contains("\"one\""));
+        assertTrue(json.contains("\"two\""));
     }
 
     // --- encodeRequest ---

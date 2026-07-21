@@ -104,10 +104,14 @@ public class McpProtocolHandler {
             return response;
         }
 
+        boolean notification = request.getId() == null;
         JsonRpcResponse response = new JsonRpcResponse();
         response.setId(request.getId());
 
         if (!isAllowedBeforeReady(request.getMethod())) {
+            if (notification) {
+                return null;
+            }
             response.setError(new JsonRpcError(
                     JsonRpcError.INVALID_REQUEST,
                     "Server not initialized; call initialize and notifications/initialized first"));
@@ -116,6 +120,9 @@ public class McpProtocolHandler {
 
         MethodHandler handler = handlers.get(request.getMethod());
         if (handler == null) {
+            if (notification) {
+                return null;
+            }
             response.setError(new JsonRpcError(
                     JsonRpcError.METHOD_NOT_FOUND,
                     "Method not found: " + request.getMethod()));
@@ -124,15 +131,35 @@ public class McpProtocolHandler {
 
         try {
             Object result = handler.handle(request.getParams());
+            if (notification) {
+                return null;
+            }
             response.setResult(result);
         } catch (JsonRpcException e) {
+            if (notification) {
+                return null;
+            }
             response.setError(e.getError());
         } catch (Exception e) {
+            if (notification) {
+                return null;
+            }
             log.error("Unexpected error handling method {}", request.getMethod(), e);
             response.setError(new JsonRpcError(JsonRpcError.INTERNAL_ERROR, "Internal error: " + e.getMessage()));
         }
 
         return response;
+    }
+
+    public List<JsonRpcResponse> handleBatch(List<JsonRpcRequest> requests) {
+        List<JsonRpcResponse> responses = new ArrayList<JsonRpcResponse>();
+        for (JsonRpcRequest request : requests) {
+            JsonRpcResponse response = handleRequest(request);
+            if (response != null) {
+                responses.add(response);
+            }
+        }
+        return responses;
     }
 
     // -------------------------------------------------------------------------
