@@ -4,6 +4,7 @@ import io.micromcp.core.ContentItem;
 import io.micromcp.core.InvocationContext;
 import io.micromcp.core.JsonSchema;
 import io.micromcp.core.McpRegistry;
+import io.micromcp.core.PromptArgument;
 import io.micromcp.core.PromptDefinition;
 import io.micromcp.core.PromptMessage;
 import io.micromcp.core.PromptResult;
@@ -540,6 +541,19 @@ public class McpProtocolHandler {
                 if (def.getDescription() != null) {
                     entry.put("description", def.getDescription());
                 }
+                if (!def.getArguments().isEmpty()) {
+                    List<Map<String, Object>> arguments = new ArrayList<Map<String, Object>>();
+                    for (PromptArgument argument : def.getArguments()) {
+                        Map<String, Object> argEntry = new LinkedHashMap<String, Object>();
+                        argEntry.put("name", argument.getName());
+                        if (argument.getDescription() != null) {
+                            argEntry.put("description", argument.getDescription());
+                        }
+                        argEntry.put("required", argument.isRequired());
+                        arguments.add(argEntry);
+                    }
+                    entry.put("arguments", arguments);
+                }
                 prompts.add(entry);
             }
 
@@ -568,12 +582,15 @@ public class McpProtocolHandler {
                         JsonRpcError.INVALID_PARAMS, "Prompt not found: " + name));
             }
 
-            @SuppressWarnings("unchecked")
-            Map<String, String> arguments = params.containsKey("arguments")
-                    ? (Map<String, String>) params.get("arguments")
-                    : Collections.<String, String>emptyMap();
+            Map<String, String> arguments = validatePromptArguments(prompt, params.get("arguments"));
 
-            PromptResult promptResult = prompt.getRenderer().render(arguments);
+            PromptResult promptResult;
+            try {
+                promptResult = prompt.getRenderer().render(arguments);
+            } catch (RuntimeException e) {
+                throw new JsonRpcException(new JsonRpcError(
+                        JsonRpcError.INVALID_PARAMS, "Failed to render prompt: " + e.getMessage()));
+            }
 
             List<Map<String, Object>> messages = new ArrayList<Map<String, Object>>();
             for (PromptMessage msg : promptResult.getMessages()) {
@@ -585,6 +602,15 @@ public class McpProtocolHandler {
                 if (item.getText() != null) {
                     contentEntry.put("text", item.getText());
                 }
+                if (item.getMimeType() != null) {
+                    contentEntry.put("mimeType", item.getMimeType());
+                }
+                if (item.getData() != null) {
+                    contentEntry.put("data", item.getData());
+                }
+                if (item.getUri() != null) {
+                    contentEntry.put("uri", item.getUri());
+                }
                 msgEntry.put("content", contentEntry);
                 messages.add(msgEntry);
             }
@@ -595,6 +621,37 @@ public class McpProtocolHandler {
             }
             result.put("messages", messages);
             return result;
+        }
+
+        private Map<String, String> validatePromptArguments(PromptDefinition prompt, Object rawArguments)
+                throws JsonRpcException {
+            if (rawArguments != null && !(rawArguments instanceof Map)) {
+                throw new JsonRpcException(new JsonRpcError(
+                        JsonRpcError.INVALID_PARAMS, "arguments must be an object"));
+            }
+
+            Map<String, String> arguments = new LinkedHashMap<String, String>();
+            if (rawArguments != null) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> rawMap = (Map<String, Object>) rawArguments;
+                for (Map.Entry<String, Object> entry : rawMap.entrySet()) {
+                    if (entry.getValue() != null) {
+                        arguments.put(entry.getKey(), String.valueOf(entry.getValue()));
+                    }
+                }
+            }
+
+            for (PromptArgument argument : prompt.getArguments()) {
+                if (argument.isRequired()
+                        && (!arguments.containsKey(argument.getName())
+                        || arguments.get(argument.getName()) == null)) {
+                    throw new JsonRpcException(new JsonRpcError(
+                            JsonRpcError.INVALID_PARAMS,
+                            "Missing required prompt argument: " + argument.getName()));
+                }
+            }
+
+            return arguments;
         }
     }
 }

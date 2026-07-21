@@ -55,12 +55,12 @@ operational for the built-in implementations.
 | P1-5 | Completed | Preserve REST response status, headers where useful, content type, and structured output. | HTTP responses preserve status code, content type, response headers, and parsed response body in `ToolResult.structuredContent`; protocol `tools/call` serializes `structuredContent` and content MIME types. |
 | P1-6 | Completed | Support timeout, cancellation, and meaningful progress reporting. | REST invocations use configured HTTP connect/read timeouts, observe `InvocationContext` cancellation before and during request processing, and report deterministic progress milestones through the invocation reporter. |
 | P1-7 | Completed | Discover and register resources and prompts from annotations. | Package scanning registers `@McpResourceSource` / `@McpResource` resources and `@McpPrompt` prompts into the MCP registry alongside tools; discovered resources can be read and discovered prompts can render with annotated arguments. |
+| P1-8 | Completed | Validate prompt arguments and render prompt results consistently. | `prompts/list` exposes prompt arguments, `prompts/get` validates required arguments and argument object shape, coerces argument values to strings for renderers, serializes complete prompt content fields, and reports renderer failures as `INVALID_PARAMS`. |
 
 ## P1 Backlog
 
 | ID | Feature |
 | --- | --- |
-| P1-8 | Validate prompt arguments and render prompt results consistently. |
 | P1-9 | Support resource templates and subscriptions. |
 | P1-10 | Add pagination for list endpoints. |
 | P1-11 | Emit list changed notifications. |

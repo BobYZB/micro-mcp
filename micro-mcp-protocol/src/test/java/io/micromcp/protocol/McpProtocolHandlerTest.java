@@ -658,6 +658,31 @@ public class McpProtocolHandlerTest {
         assertEquals("greet", entry.get("name"));
     }
 
+    @Test
+    public void testPromptsListIncludesArguments() {
+        registry.registerPrompt(PromptDefinition.builder()
+                .name("greet")
+                .description("A greeting prompt")
+                .arguments(Collections.singletonList(PromptArgument.builder()
+                        .name("name")
+                        .description("Name")
+                        .required(true)
+                        .build()))
+                .renderer(args -> PromptResult.of("Greet", Collections.singletonList(
+                        PromptMessage.user(io.micromcp.core.ContentItem.text("Hello")))))
+                .build());
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "prompts/list", null));
+
+        Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
+        List<?> prompts = (List<?>) resultMap.get("prompts");
+        Map<?, ?> entry = (Map<?, ?>) prompts.get(0);
+        List<?> arguments = (List<?>) entry.get("arguments");
+        Map<?, ?> argument = (Map<?, ?>) arguments.get(0);
+        assertEquals("name", argument.get("name"));
+        assertEquals(Boolean.TRUE, argument.get("required"));
+    }
+
     // --- prompts/get handler ---
 
     @Test
@@ -682,6 +707,97 @@ public class McpProtocolHandlerTest {
         assertNull(response.getError());
         Map<?, ?> resultMap = (Map<?, ?>) response.getResult();
         assertTrue(resultMap.containsKey("messages"));
+    }
+
+    @Test
+    public void testPromptsGetValidatesRequiredArguments() {
+        registry.registerPrompt(PromptDefinition.builder()
+                .name("greet")
+                .description("Greet someone")
+                .arguments(Collections.singletonList(PromptArgument.builder()
+                        .name("name")
+                        .required(true)
+                        .build()))
+                .renderer(args -> PromptResult.of("Greet", Collections.singletonList(
+                        PromptMessage.user(io.micromcp.core.ContentItem.text("Hello")))))
+                .build());
+
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "greet");
+        params.put("arguments", Collections.emptyMap());
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "prompts/get", params));
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
+    }
+
+    @Test
+    public void testPromptsGetConvertsArgumentValuesToStrings() {
+        final String[] received = {null};
+        registry.registerPrompt(PromptDefinition.builder()
+                .name("repeat")
+                .description("Repeat")
+                .arguments(Collections.singletonList(PromptArgument.builder()
+                        .name("count")
+                        .required(true)
+                        .build()))
+                .renderer(args -> {
+                    received[0] = args.get("count");
+                    return PromptResult.of("Repeat", Collections.singletonList(
+                            PromptMessage.user(io.micromcp.core.ContentItem.text(received[0]))));
+                })
+                .build());
+
+        Map<String, Object> arguments = new HashMap<String, Object>();
+        arguments.put("count", 3);
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "repeat");
+        params.put("arguments", arguments);
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "prompts/get", params));
+
+        assertNull(response.getError());
+        assertEquals("3", received[0]);
+    }
+
+    @Test
+    public void testPromptsGetRejectsNonObjectArguments() {
+        registry.registerPrompt(PromptDefinition.builder()
+                .name("greet")
+                .description("Greet someone")
+                .renderer(args -> PromptResult.of("Greet", Collections.singletonList(
+                        PromptMessage.user(io.micromcp.core.ContentItem.text("Hello")))))
+                .build());
+
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "greet");
+        params.put("arguments", "bad");
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "prompts/get", params));
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
+    }
+
+    @Test
+    public void testPromptsGetRendererFailureReturnsInvalidParams() {
+        registry.registerPrompt(PromptDefinition.builder()
+                .name("boom")
+                .description("Boom")
+                .renderer(args -> {
+                    throw new IllegalArgumentException("bad args");
+                })
+                .build());
+
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("name", "boom");
+        params.put("arguments", Collections.emptyMap());
+
+        JsonRpcResponse response = handler.handleRequest(buildRequest(1, "prompts/get", params));
+
+        assertNotNull(response.getError());
+        assertEquals(JsonRpcError.INVALID_PARAMS, response.getError().getCode());
     }
 
     @Test
