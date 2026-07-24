@@ -4,9 +4,11 @@ import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Properties;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class McpConfigLoaderTest {
@@ -64,5 +66,69 @@ public class McpConfigLoaderTest {
         assertEquals(300, config.getRest().getConnectTimeout());
         assertTrue(config.getSecurity().isEnabled());
         assertEquals("https://example.com", config.getSecurity().getAllowedOrigins().get(0));
+    }
+
+    @Test
+    public void testSystemPropertyOverridesStringAndIntValues() {
+        setSystemProperty("micro-mcp.server.name", "sys-name");
+        setSystemProperty("micro-mcp.transport.port", "9090");
+        try {
+            McpServerConfig config = McpConfigLoader.fromProperties(new Properties());
+            assertEquals("sys-name", config.getServer().getName());
+            assertEquals(9090, config.getTransport().getPort());
+        } finally {
+            clearSystemProperty("micro-mcp.server.name");
+            clearSystemProperty("micro-mcp.transport.port");
+        }
+    }
+
+    @Test
+    public void testSystemPropertyOverridesBooleanAndListValues() {
+        setSystemProperty("micro-mcp.security.enabled", "true");
+        setSystemProperty("micro-mcp.rest.scanPackages", "pkg.one, pkg.two");
+        try {
+            McpServerConfig config = McpConfigLoader.fromProperties(new Properties());
+            assertTrue(config.getSecurity().isEnabled());
+            List<String> packages = config.getRest().getScanPackages();
+            assertEquals(2, packages.size());
+            assertEquals("pkg.one", packages.get(0));
+            assertEquals("pkg.two", packages.get(1));
+        } finally {
+            clearSystemProperty("micro-mcp.security.enabled");
+            clearSystemProperty("micro-mcp.rest.scanPackages");
+        }
+    }
+
+    @Test
+    public void testSystemPropertyOverrideAppliesAfterJsonLoad() throws Exception {
+        setSystemProperty("micro-mcp.transport.host", "0.0.0.0");
+        try {
+            String json = "{\"transport\":{\"host\":\"127.0.0.1\",\"port\":8080}}";
+            McpServerConfig config = McpConfigLoader.fromJson(
+                    new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
+            assertEquals("0.0.0.0", config.getTransport().getHost());
+            assertEquals(8080, config.getTransport().getPort());
+        } finally {
+            clearSystemProperty("micro-mcp.transport.host");
+        }
+    }
+
+    @Test
+    public void testUnknownSystemPropertyIsIgnored() {
+        setSystemProperty("micro-mcp.unknown.field", "value");
+        try {
+            McpServerConfig config = McpConfigLoader.fromProperties(new Properties());
+            assertEquals("micro-mcp", config.getServer().getName());
+        } finally {
+            clearSystemProperty("micro-mcp.unknown.field");
+        }
+    }
+
+    private void setSystemProperty(String key, String value) {
+        System.setProperty(key, value);
+    }
+
+    private void clearSystemProperty(String key) {
+        System.clearProperty(key);
     }
 }
