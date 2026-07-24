@@ -154,6 +154,114 @@ public class AnnotationDiscoveryStrategyTest {
         }
     }
 
+    @McpExpose
+    @Path("/api/users")
+    static class ZeroCodeJaxRsController {
+
+        @GET
+        public Object listUsers() {
+            return null;
+        }
+
+        @GET
+        @Path("/{id}")
+        public Object getUser(@PathParam("id") String id) {
+            return null;
+        }
+
+        @POST
+        public Object createUser(@RequestBody Object body) {
+            return null;
+        }
+
+        @PUT
+        @Path("/{id}")
+        public Object updateUser(@PathParam("id") String id, @QueryParam("reason") String reason) {
+            return null;
+        }
+
+        @DELETE
+        @Path("/{id}")
+        @McpIgnore
+        public Object deleteUser(@PathParam("id") String id) {
+            return null;
+        }
+
+        public Object helper() {
+            return null;
+        }
+
+        @GET
+        private Object privateList() {
+            return null;
+        }
+
+        @GET
+        public static Object staticList() {
+            return null;
+        }
+    }
+
+    @McpExpose
+    @RequestMapping(path = "/api/orders")
+    static class ZeroCodeSpringController {
+
+        @RequestMapping(method = RequestMethod.GET)
+        public Object listOrders() {
+            return null;
+        }
+
+        @RequestMapping(path = "/{id}", method = RequestMethod.GET)
+        public Object getOrder(@PathVariable("id") String id, @RequestParam(value = "expand", required = false) String expand) {
+            return null;
+        }
+    }
+
+    @McpExpose
+    @McpToolSource(namespace = "billing")
+    @Path("/api/invoices")
+    static class ZeroCodeNamespacedController {
+
+        @GET
+        public Object listInvoices() {
+            return null;
+        }
+    }
+
+    @McpExpose
+    @Path("/api/items")
+    static class ZeroCodeMixedController {
+
+        @GET
+        @McpTool(name = "custom_get", description = "Custom get")
+        public Object customGet() {
+            return null;
+        }
+
+        @GET
+        @Path("/{id}")
+        public Object getItem(@PathParam("id") String id) {
+            return null;
+        }
+    }
+
+    @McpExpose
+    @Path("/api/conflicts")
+    static class ZeroCodeDuplicateController {
+
+        @GET
+        @Path("/{id}")
+        public Object first(@PathParam("id") String id) {
+            return null;
+        }
+
+        @GET
+        @Path("/{otherId}")
+        public Object second(@PathParam("otherId") String otherId) {
+            return null;
+        }
+    }
+
     // --- Tests ---
 
     @Test
@@ -430,6 +538,224 @@ public class AnnotationDiscoveryStrategyTest {
         assertEquals("Hello, Bob", result.getMessages().get(0).getContent().getText());
     }
 
+    @Test
+    public void testZeroCodeJaxRsExposesRestMethodsWithFr005Names() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+        config.setBaseUrl("http://localhost:8080");
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeJaxRsController.class), config);
+
+        assertNotNull(findTool(tools, "users_list"));
+        assertNotNull(findTool(tools, "users_getById"));
+        assertNotNull(findTool(tools, "users_create"));
+        assertNotNull(findTool(tools, "users_updateById"));
+    }
+
+    @Test
+    public void testZeroCodeJaxRsDescriptorCorrect() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeJaxRsController.class), config);
+
+        RestEndpointDescriptor descriptor = descriptor(findTool(tools, "users_getById"));
+        assertEquals("GET", descriptor.getHttpMethod());
+        assertEquals("/api/users/{id}", descriptor.getPath());
+    }
+
+    @Test
+    public void testZeroCodePathParamDiscoveredWithoutMcpParam() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeJaxRsController.class), config);
+
+        RestEndpointDescriptor descriptor = descriptor(findTool(tools, "users_getById"));
+        RestParameter idParam = parameter(descriptor, "id");
+        assertEquals(ParameterLocation.PATH, idParam.getLocation());
+        assertTrue(idParam.isRequired());
+    }
+
+    @Test
+    public void testZeroCodeQueryParamDiscoveredWithoutMcpParam() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeJaxRsController.class), config);
+
+        RestEndpointDescriptor descriptor = descriptor(findTool(tools, "users_updateById"));
+        RestParameter reasonParam = parameter(descriptor, "reason");
+        assertEquals(ParameterLocation.QUERY, reasonParam.getLocation());
+        assertFalse(reasonParam.isRequired());
+    }
+
+    @Test
+    public void testZeroCodeSpringRequestParamHonorsAttributes() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeSpringController.class), config);
+
+        RestEndpointDescriptor descriptor = descriptor(findTool(tools, "orders_getById"));
+        RestParameter expandParam = parameter(descriptor, "expand");
+        assertEquals(ParameterLocation.QUERY, expandParam.getLocation());
+        assertFalse(expandParam.isRequired());
+    }
+
+    @Test
+    public void testZeroCodeRequestBodyProducesBodySchema() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeJaxRsController.class), config);
+
+        RestEndpointDescriptor descriptor = descriptor(findTool(tools, "users_create"));
+        assertNotNull(descriptor.getRequestBody());
+    }
+
+    @Test
+    public void testZeroCodeDefaultDescription() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeJaxRsController.class), config);
+
+        ToolDefinition tool = findTool(tools, "users_getById");
+        assertEquals("GET /api/users/{id}", tool.getDescription());
+    }
+
+    @Test
+    public void testZeroCodeMcpIgnoreExcludesMethod() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeJaxRsController.class), config);
+
+        for (ToolDefinition tool : tools) {
+            assertFalse("deleteUser should be excluded", tool.getName().contains("delete"));
+        }
+    }
+
+    @Test
+    public void testZeroCodeNonRestMethodNotExposed() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeJaxRsController.class), config);
+
+        for (ToolDefinition tool : tools) {
+            assertFalse("helper should not be exposed", "helper".equals(tool.getName()));
+        }
+    }
+
+    @Test
+    public void testZeroCodePrivateAndStaticMethodsNotExposed() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeJaxRsController.class), config);
+
+        for (ToolDefinition tool : tools) {
+            assertFalse(tool.getName().startsWith("private"));
+            assertFalse(tool.getName().startsWith("static"));
+        }
+    }
+
+    @Test
+    public void testZeroCodeExplicitMcpToolWinsOverGeneration() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeMixedController.class), config);
+
+        ToolDefinition custom = findTool(tools, "custom_get");
+        assertEquals("Custom get", custom.getDescription());
+    }
+
+    @Test
+    public void testMcpToolSourceWithoutMcpExposeStillRequiresMcpTool() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(OrderService.class), config);
+
+        assertEquals(1, tools.size());
+        assertEquals("orders_create", tools.get(0).getName());
+    }
+
+    @Test
+    public void testZeroCodeNamespacePrefixApplied() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeNamespacedController.class), config);
+
+        assertNotNull(findTool(tools, "billing_invoices_list"));
+    }
+
+    @Test
+    public void testZeroCodeDuplicateGeneratedNamesSkippedAfterFirst() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeDuplicateController.class), config);
+
+        assertEquals(1, tools.size());
+        assertEquals("conflicts_getById", tools.get(0).getName());
+    }
+
+    @Test
+    public void testZeroCodeInputSchemaIncludesDiscoveredParamsInRequired() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeJaxRsController.class), config);
+
+        JsonSchema schema = findTool(tools, "users_getById").getInputSchema();
+        assertTrue(schema.getRequired().contains("id"));
+    }
+
+    @Test
+    public void testExplicitMcpToolWithRestParamOnlyNowIncluded() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(JaxRsStyleController.class), config);
+
+        RestEndpointDescriptor descriptor = descriptor(findTool(tools, "users_get"));
+        assertNotNull(parameter(descriptor, "id"));
+        assertNotNull(parameter(descriptor, "verbose"));
+    }
+
+    @Test
+    public void testZeroCodeSpringControllerExposesRestMethods() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(ZeroCodeSpringController.class), config);
+
+        assertNotNull(findTool(tools, "orders_list"));
+        assertNotNull(findTool(tools, "orders_getById"));
+    }
+
     private ToolDefinition findTool(List<ToolDefinition> tools, String name) {
         for (ToolDefinition tool : tools) {
             if (name.equals(tool.getName())) {
@@ -466,6 +792,21 @@ public class AnnotationDiscoveryStrategyTest {
     @Target(ElementType.METHOD)
     @Retention(RetentionPolicy.RUNTIME)
     @interface POST {
+    }
+
+    @Target(ElementType.METHOD)
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface PUT {
+    }
+
+    @Target(ElementType.METHOD)
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface DELETE {
+    }
+
+    @Target(ElementType.METHOD)
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface PATCH {
     }
 
     @Target(ElementType.PARAMETER)
