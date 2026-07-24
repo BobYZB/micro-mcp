@@ -8,6 +8,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -17,14 +19,20 @@ public final class McpConfigLoader {
 
     private static final Gson GSON = new Gson();
 
+    private static final String SYS_PROP_PREFIX = "micro-mcp.";
+
     private McpConfigLoader() {
     }
 
     public static McpServerConfig load(String path) throws IOException {
+        McpServerConfig config;
         if (path.endsWith(".json")) {
-            return fromJsonFile(path);
+            config = fromJsonFile(path);
+        } else {
+            config = fromPropertiesFile(path);
         }
-        return fromPropertiesFile(path);
+        applySystemProperties(config);
+        return config;
     }
 
     public static McpServerConfig fromPropertiesFile(String path) throws IOException {
@@ -63,6 +71,7 @@ public final class McpConfigLoader {
         config.getSecurity().setBearerToken(properties.getProperty("security.bearerToken", config.getSecurity().getBearerToken()));
         config.getSecurity().setAllowedOrigins(csv(properties.getProperty("security.allowedOrigins", "")));
 
+        applySystemProperties(config);
         return config;
     }
 
@@ -78,7 +87,100 @@ public final class McpConfigLoader {
     public static McpServerConfig fromJson(InputStream input) throws IOException {
         Reader reader = new InputStreamReader(input, StandardCharsets.UTF_8);
         McpServerConfig config = GSON.fromJson(reader, McpServerConfig.class);
-        return config != null ? config : new McpServerConfig();
+        if (config == null) {
+            config = new McpServerConfig();
+        }
+        applySystemProperties(config);
+        return config;
+    }
+
+    public static void applySystemProperties(McpServerConfig config) {
+        for (String key : System.getProperties().stringPropertyNames()) {
+            if (key.startsWith(SYS_PROP_PREFIX)) {
+                String path = key.substring(SYS_PROP_PREFIX.length());
+                applyProperty(config, path, System.getProperty(key));
+            }
+        }
+    }
+
+    private static void applyProperty(McpServerConfig config, String path, String value) {
+        int dot = path.indexOf('.');
+        if (dot <= 0 || dot == path.length() - 1) {
+            return;
+        }
+        String category = path.substring(0, dot);
+        String field = path.substring(dot + 1);
+        Object nested = invokeGetter(config, getterName(category));
+        if (nested == null) {
+            return;
+        }
+        invokeSetter(nested, setterName(field), value);
+    }
+
+    private static String getterName(String name) {
+        return "get" + capitalize(name);
+    }
+
+    private static String setterName(String name) {
+        return "set" + capitalize(name);
+    }
+
+    private static String capitalize(String name) {
+        if (name == null || name.isEmpty()) {
+            return name;
+        }
+        return Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    }
+
+    private static Object invokeGetter(Object target, String name) {
+        try {
+            Method method = target.getClass().getMethod(name);
+            return method.invoke(target);
+        } catch (NoSuchMethodException e) {
+            return null;
+        } catch (InvocationTargetException e) {
+            return null;
+        } catch (IllegalAccessException e) {
+            return null;
+        }
+    }
+
+    private static void invokeSetter(Object target, String name, String value) {
+        for (Method method : target.getClass().getMethods()) {
+            if (method.getName().equals(name)
+                    && method.getParameterTypes().length == 1
+                    && method.getReturnType() == void.class) {
+                Object converted = convertValue(value, method.getParameterTypes()[0]);
+                if (converted != null) {
+                    try {
+                        method.invoke(target, converted);
+                    } catch (Exception e) {
+                        // ignore malformed system property values
+                    }
+                }
+                return;
+            }
+        }
+    }
+
+    private static Object convertValue(String value, Class<?> targetType) {
+        if (targetType == String.class) {
+            return value;
+        }
+        if (targetType == int.class || targetType == Integer.class) {
+            try {
+                return Integer.parseInt(value.trim());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        if (targetType == boolean.class || targetType == Boolean.class) {
+            return Boolean.parseBoolean(value.trim());
+        }
+        if (List.class.isAssignableFrom(targetType)) {
+            return csv(value);
+        }
+        return null;
     }
 
     private static int integer(Properties properties, String key, int defaultValue) {
