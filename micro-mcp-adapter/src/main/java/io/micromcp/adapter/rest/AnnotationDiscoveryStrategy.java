@@ -59,18 +59,25 @@ public class AnnotationDiscoveryStrategy {
                 continue;
             }
 
+            boolean autoExpose = clazz.isAnnotationPresent(McpExpose.class);
+
             for (Method method : clazz.getDeclaredMethods()) {
                 if (method.isAnnotationPresent(McpIgnore.class)) {
                     continue;
                 }
 
-                McpTool toolAnnotation = method.getAnnotation(McpTool.class);
-                if (toolAnnotation == null) {
-                    continue;
-                }
-
                 try {
-                    ToolDefinition tool = buildToolDefinition(clazz, method, toolAnnotation, config);
+                    ToolDefinition tool = null;
+                    McpTool toolAnnotation = method.getAnnotation(McpTool.class);
+                    if (toolAnnotation != null) {
+                        tool = buildToolDefinition(clazz, method, toolAnnotation, config);
+                    } else if (autoExpose && isAutoExposable(method)) {
+                        tool = buildAutoToolDefinition(clazz, method, config);
+                    }
+
+                    if (tool == null) {
+                        continue;
+                    }
                     if (toolNames.contains(tool.getName())) {
                         log.warn("Skipping duplicate tool name: {}", tool.getName());
                         continue;
@@ -295,21 +302,21 @@ public class AnnotationDiscoveryStrategy {
                 continue;
             }
             McpParam mcpParam = findMcpParam(paramAnnotations[i]);
-            if (mcpParam != null) {
-                Annotation restParam = findRestParameterAnnotation(paramAnnotations[i]);
-                RestParameter param = RestParameter.builder()
-                        .name(resolveParameterName(mcpParam, restParam, i))
-                        .type(javaTypeToSchemaType(paramTypes[i]))
-                        .location(resolveParameterLocation(restParam))
-                        .required(resolveRequired(mcpParam, restParam))
-                        .description(mcpParam.description().isEmpty() ? null : mcpParam.description())
-                        .defaultValue(resolveDefaultValue(mcpParam, restParam))
-                        .schema(schemaForJavaType(paramTypes[i],
-                                mcpParam.description().isEmpty() ? null : mcpParam.description(),
-                                new HashSet<Class<?>>()))
-                        .build();
-                parameters.add(param);
+            Annotation restParam = findRestParameterAnnotation(paramAnnotations[i]);
+            if (mcpParam == null && restParam == null) {
+                continue;
             }
+            String description = mcpParam != null && !mcpParam.description().isEmpty()
+                    ? mcpParam.description() : null;
+            parameters.add(RestParameter.builder()
+                    .name(resolveParameterName(mcpParam, restParam, i))
+                    .type(javaTypeToSchemaType(paramTypes[i]))
+                    .location(resolveParameterLocation(restParam))
+                    .required(resolveRequired(mcpParam, restParam))
+                    .description(description)
+                    .defaultValue(resolveDefaultValue(mcpParam, restParam))
+                    .schema(schemaForJavaType(paramTypes[i], description, new HashSet<Class<?>>()))
+                    .build());
         }
 
         return parameters;
@@ -343,12 +350,70 @@ public class AnnotationDiscoveryStrategy {
     }
 
     private String buildToolName(Class<?> clazz, McpTool toolAnnotation) {
-        String name = toolAnnotation.name();
+        return applyNamespace(toolAnnotation.name(), clazz);
+    }
+
+    private String applyNamespace(String name, Class<?> clazz) {
         McpToolSource source = clazz.getAnnotation(McpToolSource.class);
         if (source != null && source.namespace() != null && !source.namespace().isEmpty()) {
             return source.namespace() + "_" + name;
         }
         return name;
+    }
+
+    private boolean isAutoExposable(Method method) {
+        int modifiers = method.getModifiers();
+        if (!Modifier.isPublic(modifiers)
+                || Modifier.isStatic(modifiers)
+                || method.isSynthetic()
+                || method.isBridge()) {
+            return false;
+        }
+        Annotation[] annotations = method.getAnnotations();
+        if (findAnnotationBySimpleName(annotations, "GET", "POST", "PUT", "PATCH", "DELETE") != null) {
+            return true;
+        }
+        Annotation requestMapping = findAnnotationBySimpleName(annotations, "RequestMapping");
+        if (requestMapping != null) {
+            String methodValue = firstStringAttribute(requestMapping, "method");
+            return methodValue != null && !methodValue.isEmpty();
+        }
+        return findAnnotationBySimpleName(annotations,
+                "GetMapping", "PostMapping", "PutMapping", "PatchMapping", "DeleteMapping") != null;
+    }
+
+    private ToolDefinition buildAutoToolDefinition(Class<?> clazz, Method method, AdapterConfig config) {
+        String httpMethod = resolveHttpMethod(method);
+        String rawPath = resolveRawPath(clazz, method);
+        String baseName = RestToolNameGenerator.generate(httpMethod, rawPath);
+        String toolName = applyNamespace(baseName, clazz);
+        String path = rawPath.isEmpty() ? "/" + toolName.replace('_', '/') : rawPath;
+        String description = httpMethod + " " + path;
+
+        List<RestParameter> parameters = buildParameters(method);
+        RestRequestBody requestBody = buildRequestBody(method);
+
+        RestEndpointDescriptor descriptor = RestEndpointDescriptor.builder()
+                .httpMethod(httpMethod)
+                .path(path)
+                .description(description)
+                .parameters(parameters)
+                .requestBody(requestBody)
+                .build();
+
+        return ToolDefinition.builder()
+                .name(toolName)
+                .description(description)
+                .inputSchema(RestInputSchemaBuilder.build(parameters, requestBody))
+                .invoker(new RestToolInvoker(descriptor, config))
+                .build();
+    }
+
+    private String resolveRawPath(Class<?> clazz, Method method) {
+        String classPath = firstRestPath(clazz.getAnnotations());
+        String methodPath = firstRestPath(method.getAnnotations());
+        String combined = joinPaths(classPath, methodPath);
+        return combined == null ? "" : combined;
     }
 
     private String resolveHttpMethod(Method method) {
@@ -426,7 +491,7 @@ public class AnnotationDiscoveryStrategy {
     }
 
     private String resolveParameterName(McpParam mcpParam, Annotation restParam, int index) {
-        if (mcpParam.name() != null && !mcpParam.name().isEmpty()) {
+        if (mcpParam != null && mcpParam.name() != null && !mcpParam.name().isEmpty()) {
             return mcpParam.name();
         }
         String restName = firstStringAttribute(restParam, "name");
@@ -454,14 +519,32 @@ public class AnnotationDiscoveryStrategy {
     }
 
     private boolean resolveRequired(McpParam mcpParam, Annotation restParam) {
-        if (!mcpParam.required()) {
+        ParameterLocation location = resolveParameterLocation(restParam);
+        if (location == ParameterLocation.PATH) {
+            return true;
+        }
+        if (mcpParam != null && !mcpParam.required()) {
             return false;
         }
-        return resolveBooleanAttribute(restParam, "required", true);
+        if (restParam == null) {
+            return mcpParam != null && mcpParam.required();
+        }
+        boolean defaultRequired = defaultRequiredFor(restParam);
+        return resolveBooleanAttribute(restParam, "required", defaultRequired);
+    }
+
+    private boolean defaultRequiredFor(Annotation restParam) {
+        String simpleName = restParam.annotationType().getSimpleName();
+        if ("RequestParam".equals(simpleName)
+                || "PathVariable".equals(simpleName)
+                || "RequestHeader".equals(simpleName)) {
+            return true;
+        }
+        return false;
     }
 
     private String resolveDefaultValue(McpParam mcpParam, Annotation restParam) {
-        if (mcpParam.defaultValue() != null && !mcpParam.defaultValue().isEmpty()) {
+        if (mcpParam != null && mcpParam.defaultValue() != null && !mcpParam.defaultValue().isEmpty()) {
             return mcpParam.defaultValue();
         }
         return firstStringAttribute(restParam, "defaultValue");

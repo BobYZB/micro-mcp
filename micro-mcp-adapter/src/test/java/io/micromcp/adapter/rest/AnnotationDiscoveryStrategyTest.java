@@ -256,8 +256,8 @@ public class AnnotationDiscoveryStrategyTest {
         }
 
         @GET
-        @Path("/{otherId}")
-        public Object second(@PathParam("otherId") String otherId) {
+        @Path("/{id}")
+        public Object second(@PathParam("id") String id) {
             return null;
         }
     }
