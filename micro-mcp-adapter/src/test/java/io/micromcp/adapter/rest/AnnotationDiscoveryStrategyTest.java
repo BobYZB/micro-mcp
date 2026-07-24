@@ -262,6 +262,43 @@ public class AnnotationDiscoveryStrategyTest {
         }
     }
 
+    static class SimpleBody {
+        public String name;
+        public int age;
+    }
+
+    static class Address {
+        public String city;
+    }
+
+    static class NestedBody {
+        public String name;
+        public Address address;
+        public java.util.List<String> tags;
+    }
+
+    @McpExpose
+    @Path("/api/bodies")
+    static class BodyController {
+
+        @POST
+        public Object createSimple(@RequestBody SimpleBody body) {
+            return null;
+        }
+
+        @POST
+        @Path("/complex")
+        public Object createComplex(@RequestBody NestedBody body) {
+            return null;
+        }
+
+        @POST
+        @Path("/list")
+        public Object createList(@RequestBody java.util.List<SimpleBody> bodies) {
+            return null;
+        }
+    }
+
     // --- Tests ---
 
     @Test
@@ -754,6 +791,49 @@ public class AnnotationDiscoveryStrategyTest {
 
         assertNotNull(findTool(tools, "orders_list"));
         assertNotNull(findTool(tools, "orders_getById"));
+    }
+
+    @Test
+    public void testSimpleRequestBodyIsFlattenedIntoTopLevelParams() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(BodyController.class), config);
+
+        JsonSchema schema = findTool(tools, "bodies_create").getInputSchema();
+        assertEquals("string", schema.getProperties().get("name").getType());
+        assertEquals("integer", schema.getProperties().get("age").getType());
+        assertFalse(schema.getProperties().containsKey("body"));
+    }
+
+    @Test
+    public void testNestedRequestBodyIsWrappedAsBodyParam() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(BodyController.class), config);
+
+        JsonSchema schema = findTool(tools, "bodies_complex_create").getInputSchema();
+        assertTrue(schema.getProperties().containsKey("body"));
+        JsonSchema bodySchema = schema.getProperties().get("body");
+        assertEquals("object", bodySchema.getType());
+        assertTrue(bodySchema.getProperties().containsKey("address"));
+        assertEquals("object", bodySchema.getProperties().get("address").getType());
+    }
+
+    @Test
+    public void testArrayRequestBodyIsWrappedAsBodyParam() {
+        AnnotationDiscoveryStrategy strategy = new AnnotationDiscoveryStrategy();
+        AdapterConfig config = new AdapterConfig();
+
+        List<ToolDefinition> tools = strategy.discover(
+                Collections.<Class<?>>singletonList(BodyController.class), config);
+
+        JsonSchema schema = findTool(tools, "bodies_list_create").getInputSchema();
+        assertTrue(schema.getProperties().containsKey("body"));
+        assertEquals("array", schema.getProperties().get("body").getType());
     }
 
     private ToolDefinition findTool(List<ToolDefinition> tools, String name) {
