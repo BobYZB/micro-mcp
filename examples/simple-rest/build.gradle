@@ -1,0 +1,14 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+dependencies {
+    implementation project(':micro-mcp-server')
+    implementation project(':micro-mcp-sdk')
+    runtimeOnly 'org.slf4j:slf4j-simple:1.7.36'
+}
+
+application {
+    mainClass = 'io.micromcp.example.SimpleRestExample'
+}
