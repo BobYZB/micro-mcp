@@ -79,7 +79,19 @@ public class OpenApiDiscoveryStrategyTest {
 
         List<ToolDefinition> tools = discover(spec);
 
-        assertEquals("delete_orders_id_items", tools.get(0).getName());
+        assertEquals("orders_items_delete", tools.get(0).getName());
+    }
+
+    @Test
+    public void testGeneratesFr005NameWhenOperationIdMissing() {
+        String spec = "{"
+                + "\"openapi\":\"3.0.3\","
+                + "\"paths\":{\"\":null,\"/users\":{\"get\":{\"summary\":\"List users\"}}}"
+                + "}";
+
+        List<ToolDefinition> tools = discover(spec);
+
+        assertEquals("users_list", tools.get(0).getName());
     }
 
     @Test
