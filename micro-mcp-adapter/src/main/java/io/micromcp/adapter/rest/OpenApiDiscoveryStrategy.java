@@ -307,15 +307,11 @@ public class OpenApiDiscoveryStrategy {
     }
 
     private String generateToolName(String httpMethod, String path) {
-        String raw = httpMethod.toLowerCase(Locale.ROOT) + "_" + path;
-        return sanitizeToolName(raw);
+        return RestToolNameGenerator.generate(httpMethod, path);
     }
 
     private String sanitizeToolName(String raw) {
-        String normalized = raw.replaceAll("[^A-Za-z0-9]+", "_");
-        normalized = normalized.replaceAll("_+", "_");
-        normalized = normalized.replaceAll("^_|_$", "");
-        return normalized.isEmpty() ? "openapi_tool" : normalized;
+        return RestToolNameGenerator.sanitize(raw);
     }
 
     private JsonObject object(JsonObject object, String name) {
