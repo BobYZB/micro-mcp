@@ -28,6 +28,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -341,12 +342,53 @@ public class AnnotationDiscoveryStrategy {
                 RestRequestBody body = new RestRequestBody();
                 body.setContentType("application/json");
                 body.setRequired(resolveBooleanAttribute(requestBody, "required", true));
-                body.setFlatten(true);
+                body.setFlatten(shouldFlattenRequestBody(paramTypes[i]));
                 body.setSchema(schemaForJavaType(paramTypes[i], null, new HashSet<Class<?>>()));
                 return body;
             }
         }
         return null;
+    }
+
+    private boolean shouldFlattenRequestBody(Class<?> type) {
+        if (type == null
+                || type.isPrimitive()
+                || type == String.class
+                || type.isEnum()
+                || type.isArray()
+                || Collection.class.isAssignableFrom(type)
+                || Map.class.isAssignableFrom(type)
+                || type == Object.class) {
+            return false;
+        }
+        for (Field field : type.getDeclaredFields()) {
+            int modifiers = field.getModifiers();
+            if (field.isSynthetic()
+                    || Modifier.isStatic(modifiers)
+                    || Modifier.isTransient(modifiers)) {
+                continue;
+            }
+            if (!isFlatFieldType(field.getType())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isFlatFieldType(Class<?> type) {
+        if (type.isPrimitive()) {
+            return true;
+        }
+        if (type == String.class || type == Character.class || type == char.class) {
+            return true;
+        }
+        if (Number.class.isAssignableFrom(type)) {
+            return true;
+        }
+        if (type == Boolean.class || type == boolean.class) {
+            return true;
+        }
+        return type.isEnum();
     }
 
     private String buildToolName(Class<?> clazz, McpTool toolAnnotation) {
