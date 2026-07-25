@@ -144,6 +144,29 @@ public final class MicroMcp {
             return this;
         }
 
+        public Builder webSocketTransport(String host, int port) {
+            TransportConfig config = new TransportConfig();
+            config.setType("websocket");
+            config.setHost(host);
+            config.setPort(port);
+            applySecurity(config);
+            this.managedTransportConfig = config;
+            this.transport = TransportRegistry.create(config);
+            return this;
+        }
+
+        public Builder webSocketTransport(String host, int port, String basePath) {
+            TransportConfig config = new TransportConfig();
+            config.setType("websocket");
+            config.setHost(host);
+            config.setPort(port);
+            config.setBasePath(basePath);
+            applySecurity(config);
+            this.managedTransportConfig = config;
+            this.transport = TransportRegistry.create(config);
+            return this;
+        }
+
         public Builder bearerAuth(String token) {
             this.securityConfig.setEnabled(true);
             this.securityConfig.setBearerToken(token);

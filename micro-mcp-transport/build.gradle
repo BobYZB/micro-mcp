@@ -1,4 +1,5 @@
-// micro-mcp-transport: 传输层（V1 仅 SSE）
+// micro-mcp-transport: transport layer implementations (SSE, stdio, streamable-http, websocket)
 dependencies {
     implementation project(':micro-mcp-core')
+    implementation 'org.java-websocket:Java-WebSocket:1.5.4'
 }

@@ -40,7 +40,7 @@ public class TransportFactoryMetadataTest {
         }
         reader.close();
 
-        assertEquals(3, lines.size());
+        assertEquals(4, lines.size());
         for (String className : lines) {
             Class<?> clazz = Class.forName(className);
             assertTrue(className + " must implement McpTransportFactory",

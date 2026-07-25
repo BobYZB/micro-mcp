@@ -74,7 +74,7 @@ public class StandaloneMcpServerTest {
     @Test(expected = IllegalArgumentException.class)
     public void testBuildFromPropertiesRejectsUnsupportedTransport() throws Exception {
         Properties properties = baseProperties();
-        properties.setProperty("transport.type", "websocket");
+        properties.setProperty("transport.type", "grpc");
 
         StandaloneMcpServer.buildFromProperties(properties);
     }

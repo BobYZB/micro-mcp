@@ -3,6 +3,7 @@ package io.micromcp.transport;
 import io.micromcp.transport.sse.SseTransport;
 import io.micromcp.transport.stdio.StdioTransport;
 import io.micromcp.transport.streamablehttp.StreamableHttpTransport;
+import io.micromcp.transport.websocket.WebSocketTransport;
 import org.junit.Test;
 
 import java.util.Arrays;
@@ -24,11 +25,12 @@ public class TransportRegistryTest {
     public void testAvailableTypesIncludesBuiltIns() {
         List<String> types = TransportRegistry.availableTypes();
 
-        assertEquals(3, types.size());
+        assertEquals(4, types.size());
         Set<String> typeSet = new HashSet<String>(types);
         assertTrue(typeSet.contains("sse"));
         assertTrue(typeSet.contains("stdio"));
         assertTrue(typeSet.contains("streamable-http"));
+        assertTrue(typeSet.contains("websocket"));
     }
 
     @Test
@@ -68,6 +70,18 @@ public class TransportRegistryTest {
     }
 
     @Test
+    public void testCreateWebSocketTransport() {
+        TransportConfig config = new TransportConfig();
+        config.setType("websocket");
+
+        McpTransport transport = TransportRegistry.create(config);
+
+        assertNotNull(transport);
+        assertTrue(transport instanceof WebSocketTransport);
+        assertEquals("websocket", transport.getType());
+    }
+
+    @Test
     public void testCreateIsCaseInsensitive() {
         TransportConfig config = new TransportConfig();
         config.setType("SSE");
@@ -80,7 +94,7 @@ public class TransportRegistryTest {
     @Test
     public void testCreateUnknownTransportThrowsExceptionWithAvailableTypes() {
         TransportConfig config = new TransportConfig();
-        config.setType("websocket");
+        config.setType("grpc");
 
         try {
             TransportRegistry.create(config);
@@ -89,10 +103,11 @@ public class TransportRegistryTest {
             String message = e.getMessage();
             assertNotNull(message);
             assertTrue("message should mention unknown type: " + message,
-                    message.toLowerCase().contains("websocket"));
+                    message.toLowerCase().contains("grpc"));
             assertTrue("message should list available types: " + message,
                     message.contains("sse") && message.contains("stdio")
-                            && message.contains("streamable-http"));
+                            && message.contains("streamable-http")
+                            && message.contains("websocket"));
         }
     }
 

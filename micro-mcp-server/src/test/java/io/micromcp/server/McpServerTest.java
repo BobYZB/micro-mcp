@@ -493,10 +493,10 @@ public class McpServerTest {
     @Test(expected = IllegalArgumentException.class)
     public void testBuilderRejectsUnknownTransportType() {
         TransportConfig config = new TransportConfig();
-        config.setType("websocket");
+        config.setType("grpc");
 
         McpServer.builder()
-                .transport("websocket", config)
+                .transport("grpc", config)
                 .build();
     }
 

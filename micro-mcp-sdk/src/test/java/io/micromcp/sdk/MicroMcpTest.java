@@ -106,12 +106,21 @@ public class MicroMcpTest {
         assertNotNull(server);
     }
 
+    @Test
+    public void testBuildWithWebSocketTransport() {
+        McpServer server = MicroMcp.builder()
+                .webSocketTransport("127.0.0.1", 0)
+                .build();
+
+        assertNotNull(server);
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void testBuildWithUnknownTransportTypeThrows() {
         TransportConfig config = new TransportConfig();
 
         MicroMcp.builder()
-                .transport("websocket", config)
+                .transport("grpc", config)
                 .build();
     }
 

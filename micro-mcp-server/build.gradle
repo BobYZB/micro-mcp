@@ -12,4 +12,5 @@ dependencies {
     implementation project(':micro-mcp-transport')
     implementation project(':micro-mcp-adapter')
     implementation project(':micro-mcp-scanner')
+    testImplementation 'org.java-websocket:Java-WebSocket:1.5.4'
 }
