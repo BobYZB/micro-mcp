@@ -15,7 +15,7 @@ import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 
 /**
- * Standalone entry point for running micro-mcp from a properties file.
+ * Standalone entry point for running micro-mcp from a properties, JSON, or YAML file.
  */
 public final class StandaloneMcpServer {
 
@@ -24,7 +24,7 @@ public final class StandaloneMcpServer {
 
     public static void main(String[] args) throws Exception {
         if (args.length != 1) {
-            System.err.println("Usage: micro-mcp <config.properties>");
+            System.err.println("Usage: micro-mcp <config.(properties|json|yaml|yml)>");
             System.exit(2);
         }
 

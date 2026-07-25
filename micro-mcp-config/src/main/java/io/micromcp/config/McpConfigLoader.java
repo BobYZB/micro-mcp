@@ -1,18 +1,21 @@
 package io.micromcp.config;
 
 import com.google.gson.Gson;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
-import java.nio.charset.StandardCharsets;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 
 public final class McpConfigLoader {
@@ -28,6 +31,8 @@ public final class McpConfigLoader {
         McpServerConfig config;
         if (path.endsWith(".json")) {
             config = fromJsonFile(path);
+        } else if (path.endsWith(".yaml") || path.endsWith(".yml")) {
+            config = fromYamlFile(path);
         } else {
             config = fromPropertiesFile(path);
         }
@@ -87,6 +92,34 @@ public final class McpConfigLoader {
     public static McpServerConfig fromJson(InputStream input) throws IOException {
         Reader reader = new InputStreamReader(input, StandardCharsets.UTF_8);
         McpServerConfig config = GSON.fromJson(reader, McpServerConfig.class);
+        if (config == null) {
+            config = new McpServerConfig();
+        }
+        applySystemProperties(config);
+        return config;
+    }
+
+    public static McpServerConfig fromYamlFile(String path) throws IOException {
+        FileInputStream input = new FileInputStream(path);
+        try {
+            return fromYaml(input);
+        } finally {
+            input.close();
+        }
+    }
+
+    public static McpServerConfig fromYaml(InputStream input) throws IOException {
+        Reader reader = new InputStreamReader(input, StandardCharsets.UTF_8);
+        Object raw = new Yaml(new SafeConstructor()).load(reader);
+        if (raw == null) {
+            McpServerConfig config = new McpServerConfig();
+            applySystemProperties(config);
+            return config;
+        }
+        if (!(raw instanceof Map)) {
+            throw new IOException("YAML config root must be a mapping");
+        }
+        McpServerConfig config = GSON.fromJson(GSON.toJsonTree(raw), McpServerConfig.class);
         if (config == null) {
             config = new McpServerConfig();
         }
