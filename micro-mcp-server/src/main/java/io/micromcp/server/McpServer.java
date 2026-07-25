@@ -5,6 +5,7 @@ import io.micromcp.core.Lifecycle;
 import io.micromcp.core.McpException;
 import io.micromcp.core.McpRegistry;
 import io.micromcp.adapter.ProtocolAdapter;
+import io.micromcp.security.SecurityFilterChain;
 import io.micromcp.protocol.JsonRpcCodec;
 import io.micromcp.protocol.JsonRpcException;
 import io.micromcp.protocol.JsonRpcRequest;
@@ -37,15 +38,17 @@ public class McpServer implements Lifecycle {
     private final McpProtocolHandler protocolHandler;
     private final JsonRpcCodec codec;
     private final List<ProtocolAdapter> adapters;
+    private final SecurityFilterChain securityFilterChain;
 
     McpServer(McpTransport transport, McpRegistry registry,
               McpProtocolHandler protocolHandler, JsonRpcCodec codec,
-              List<ProtocolAdapter> adapters) {
+              List<ProtocolAdapter> adapters, SecurityFilterChain securityFilterChain) {
         this.transport = transport;
         this.registry = registry;
         this.protocolHandler = protocolHandler;
         this.codec = codec;
         this.adapters = Collections.unmodifiableList(new ArrayList<ProtocolAdapter>(adapters));
+        this.securityFilterChain = securityFilterChain;
     }
 
     /**
@@ -79,11 +82,11 @@ public class McpServer implements Lifecycle {
             adapter.start();
         }
 
-        // Wire: transport → codec → protocol handler
+        // Wire: transport → codec → protocol handler (with optional security chain)
         transport.setMessageHandler(new MessageHandler() {
             @Override
             public String onMessage(MessageContext context) {
-                return handleRawMessage(context.getRawMessage());
+                return handleMessage(context);
             }
         });
 
@@ -112,10 +115,10 @@ public class McpServer implements Lifecycle {
     // Internal: decode → handle → encode
     // -------------------------------------------------------------------------
 
-    private String handleRawMessage(String rawJson) {
+    private String handleMessage(MessageContext context) {
         List<JsonRpcRequest> requests;
         try {
-            requests = codec.decodeRequests(rawJson);
+            requests = codec.decodeRequests(context.getRawMessage());
         } catch (JsonRpcException e) {
             // Parse / invalid request error — id is unknown, use null
             JsonRpcResponse errorResponse = new JsonRpcResponse();
@@ -124,7 +127,19 @@ public class McpServer implements Lifecycle {
             return codec.encodeResponse(errorResponse);
         }
 
-        List<JsonRpcResponse> responses = protocolHandler.handleBatch(requests);
+        List<JsonRpcResponse> responses;
+        if (securityFilterChain != null) {
+            responses = new ArrayList<JsonRpcResponse>();
+            for (JsonRpcRequest request : requests) {
+                JsonRpcResponse response = securityFilterChain.process(context, request);
+                if (response != null) {
+                    responses.add(response);
+                }
+            }
+        } else {
+            responses = protocolHandler.handleBatch(requests);
+        }
+
         if (responses.isEmpty()) {
             return null;
         }

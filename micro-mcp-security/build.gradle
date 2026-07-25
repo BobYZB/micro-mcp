@@ -1,0 +1,6 @@
+// micro-mcp-security: authentication, authorization, and rate-limiting filters
+dependencies {
+    implementation project(':micro-mcp-core')
+    implementation project(':micro-mcp-protocol')
+    implementation project(':micro-mcp-transport')
+}

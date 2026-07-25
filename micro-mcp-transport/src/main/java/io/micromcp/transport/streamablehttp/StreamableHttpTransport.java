@@ -19,6 +19,8 @@ import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -135,8 +137,9 @@ public class StreamableHttpTransport implements McpTransport {
     private void handlePost(HttpExchange exchange) throws IOException {
         String sessionId = sessionId(exchange);
         String body = readBody(exchange);
+        Map<String, String> headers = extractHeaders(exchange);
         String response = messageHandler != null
-                ? messageHandler.onMessage(new MessageContext(sessionId, body, null, System.currentTimeMillis()))
+                ? messageHandler.onMessage(new MessageContext(sessionId, body, headers, System.currentTimeMillis()))
                 : null;
 
         if (response == null || response.isEmpty()) {
@@ -154,6 +157,17 @@ public class StreamableHttpTransport implements McpTransport {
         } finally {
             output.close();
         }
+    }
+
+    private Map<String, String> extractHeaders(HttpExchange exchange) {
+        Map<String, String> headers = new HashMap<String, String>();
+        for (Map.Entry<String, List<String>> entry : exchange.getRequestHeaders().entrySet()) {
+            List<String> values = entry.getValue();
+            if (values != null && !values.isEmpty()) {
+                headers.put(entry.getKey(), values.get(0));
+            }
+        }
+        return headers;
     }
 
     private void handleGet(HttpExchange exchange) throws IOException {

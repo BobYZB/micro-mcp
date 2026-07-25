@@ -75,6 +75,10 @@ public final class McpConfigLoader {
         config.getSecurity().setEnabled(booleanValue(properties, "security.enabled", config.getSecurity().isEnabled()));
         config.getSecurity().setBearerToken(properties.getProperty("security.bearerToken", config.getSecurity().getBearerToken()));
         config.getSecurity().setAllowedOrigins(csv(properties.getProperty("security.allowedOrigins", "")));
+        config.getSecurity().setRateLimitEnabled(booleanValue(properties, "security.rateLimit.enabled", config.getSecurity().isRateLimitEnabled()));
+        config.getSecurity().setRateLimitMaxRequests(integer(properties, "security.rateLimit.maxRequests", config.getSecurity().getRateLimitMaxRequests()));
+        config.getSecurity().setRateLimitWindowMs(longValue(properties, "security.rateLimit.windowMs", config.getSecurity().getRateLimitWindowMs()));
+        config.getSecurity().setRateLimitKeyStrategy(properties.getProperty("security.rateLimit.keyStrategy", config.getSecurity().getRateLimitKeyStrategy()));
 
         applySystemProperties(config);
         return config;
@@ -228,6 +232,13 @@ public final class McpConfigLoader {
         return value == null || value.trim().isEmpty()
                 ? defaultValue
                 : Boolean.parseBoolean(value.trim());
+    }
+
+    private static long longValue(Properties properties, String key, long defaultValue) {
+        String value = properties.getProperty(key);
+        return value == null || value.trim().isEmpty()
+                ? defaultValue
+                : Long.parseLong(value.trim());
     }
 
     private static List<String> csv(String value) {

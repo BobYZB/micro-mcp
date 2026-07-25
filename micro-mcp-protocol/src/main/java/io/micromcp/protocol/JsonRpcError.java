@@ -20,6 +20,15 @@ public class JsonRpcError {
     /** Internal error. */
     public static final int INTERNAL_ERROR = -32603;
 
+    /** Authentication failed. */
+    public static final int AUTHENTICATION_FAILED = -32001;
+
+    /** Authorization denied. */
+    public static final int AUTHORIZATION_DENIED = -32002;
+
+    /** Rate limit exceeded. */
+    public static final int RATE_LIMIT_EXCEEDED = -32003;
+
     private final int code;
     private final String message;
     private final Object data;

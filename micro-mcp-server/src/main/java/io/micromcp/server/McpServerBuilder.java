@@ -10,10 +10,16 @@ import io.micromcp.core.PromptDefinition;
 import io.micromcp.core.ResourceDefinition;
 import io.micromcp.core.ToolDefinition;
 import io.micromcp.protocol.JsonRpcCodec;
+import io.micromcp.protocol.JsonRpcRequest;
+import io.micromcp.protocol.JsonRpcResponse;
 import io.micromcp.protocol.McpProtocolHandler;
 import io.micromcp.scanner.ClassScanner;
 import io.micromcp.scanner.ScanResult;
+import io.micromcp.security.RequestHandler;
+import io.micromcp.security.SecurityFilterChain;
+import io.micromcp.security.SecurityModule;
 import io.micromcp.transport.McpTransport;
+import io.micromcp.transport.SecurityConfig;
 import io.micromcp.transport.TransportConfig;
 import io.micromcp.transport.TransportRegistry;
 
@@ -35,6 +41,8 @@ public class McpServerBuilder {
     private ClassScanner classScanner = new ClassScanner();
     private final List<String> scanPackages = new ArrayList<String>();
     private final List<String> openApiSpecs = new ArrayList<String>();
+    private SecurityFilterChain securityFilterChain;
+    private SecurityConfig securityConfig;
 
     McpServerBuilder() {
     }
@@ -121,6 +129,21 @@ public class McpServerBuilder {
         return this;
     }
 
+    public McpServerBuilder securityFilterChain(SecurityFilterChain securityFilterChain) {
+        this.securityFilterChain = securityFilterChain;
+        return this;
+    }
+
+    /**
+     * Configure method-level security (authentication, authorization, rate limiting)
+     * from a transport-level {@link SecurityConfig}. A {@link SecurityFilterChain}
+     * is assembled automatically during {@link #build()}.
+     */
+    public McpServerBuilder securityConfig(SecurityConfig securityConfig) {
+        this.securityConfig = securityConfig;
+        return this;
+    }
+
     /**
      * Build and return the configured {@link McpServer}.
      *
@@ -134,11 +157,21 @@ public class McpServerBuilder {
         McpRegistry effectiveRegistry = registry != null ? registry : new DefaultMcpRegistry();
         List<ProtocolAdapter> adapters = new ArrayList<ProtocolAdapter>();
         registerDiscoveredTools(effectiveRegistry, adapters);
-        McpProtocolHandler protocolHandler = new McpProtocolHandler(
+        final McpProtocolHandler protocolHandler = new McpProtocolHandler(
                 effectiveRegistry, serverName, serverVersion);
         JsonRpcCodec codec = new JsonRpcCodec();
 
-        return new McpServer(transport, effectiveRegistry, protocolHandler, codec, adapters);
+        SecurityFilterChain effectiveChain = securityFilterChain;
+        if (effectiveChain == null && securityConfig != null && securityConfig.isEnabled()) {
+            effectiveChain = SecurityModule.fromConfig(securityConfig, new RequestHandler() {
+                @Override
+                public JsonRpcResponse handle(JsonRpcRequest request) {
+                    return protocolHandler.handleRequest(request);
+                }
+            });
+        }
+
+        return new McpServer(transport, effectiveRegistry, protocolHandler, codec, adapters, effectiveChain);
     }
 
     private void registerDiscoveredTools(McpRegistry registry, List<ProtocolAdapter> adapters) {

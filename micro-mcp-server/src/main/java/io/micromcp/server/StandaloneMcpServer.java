@@ -66,11 +66,23 @@ public final class StandaloneMcpServer {
         adapterConfig.setReadTimeout(config.getRest().getReadTimeout());
         adapterConfig.setDefaultHeaders(config.getRest().getDefaultHeaders());
 
+        SecurityConfig methodSecurityConfig = new SecurityConfig();
+        methodSecurityConfig.setEnabled(config.getSecurity().isEnabled());
+        methodSecurityConfig.setApiKeys(config.getSecurity().getApiKeys());
+        methodSecurityConfig.setUserRoles(config.getSecurity().getUserRoles());
+        methodSecurityConfig.setRolePermissions(config.getSecurity().getRolePermissions());
+        methodSecurityConfig.setAcl(config.getSecurity().getAcl());
+        methodSecurityConfig.setRateLimitEnabled(config.getSecurity().isRateLimitEnabled());
+        methodSecurityConfig.setRateLimitMaxRequests(config.getSecurity().getRateLimitMaxRequests());
+        methodSecurityConfig.setRateLimitWindowMs(config.getSecurity().getRateLimitWindowMs());
+        methodSecurityConfig.setRateLimitKeyStrategy(config.getSecurity().getRateLimitKeyStrategy());
+
         McpServerBuilder builder = McpServer.builder()
                 .serverName(config.getServer().getName())
                 .serverVersion(config.getServer().getVersion())
                 .transport(TransportRegistry.create(transportConfig))
-                .restAdapter(adapterConfig);
+                .restAdapter(adapterConfig)
+                .securityConfig(methodSecurityConfig);
 
         for (String scanPackage : config.getRest().getScanPackages()) {
             if (scanPackage != null && !scanPackage.trim().isEmpty()) {
