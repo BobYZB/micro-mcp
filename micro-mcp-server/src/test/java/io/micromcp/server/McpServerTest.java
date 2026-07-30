@@ -411,6 +411,54 @@ public class McpServerTest {
         assertNull(response);
     }
 
+    @Test
+    public void testTwoSessionsHaveIsolatedLifecycle() throws Exception {
+        RecordingStubTransport recordingTransport = new RecordingStubTransport();
+        server = McpServer.builder()
+                .transport(recordingTransport)
+                .build();
+        server.start();
+        initializeSession(recordingTransport, "session-a");
+
+        String json = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}";
+        String ready = recordingTransport.simulateIncomingMessage(new MessageContext(
+                "session-a", json, null, System.currentTimeMillis()));
+        String notReady = recordingTransport.simulateIncomingMessage(new MessageContext(
+                "session-b", json, null, System.currentTimeMillis()));
+
+        assertNotNull(ready);
+        assertTrue("Expected success for initialized session, got: " + ready,
+                ready.contains("\"result\""));
+        assertNotNull(notReady);
+        assertTrue("Expected error for uninitialized session, got: " + notReady,
+                notReady.contains("\"error\""));
+        assertTrue("Expected -32600, got: " + notReady, notReady.contains("-32600"));
+    }
+
+    @Test
+    public void testSessionClosedDropsProtocolState() throws Exception {
+        RecordingStubTransport recordingTransport = new RecordingStubTransport();
+        server = McpServer.builder()
+                .transport(recordingTransport)
+                .build();
+        server.start();
+        initializeSession(recordingTransport, "session-a");
+
+        String json = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}";
+        String before = recordingTransport.simulateIncomingMessage(new MessageContext(
+                "session-a", json, null, System.currentTimeMillis()));
+        assertTrue("Expected success before close, got: " + before,
+                before.contains("\"result\""));
+
+        recordingTransport.simulateSessionClosed("session-a");
+
+        String after = recordingTransport.simulateIncomingMessage(new MessageContext(
+                "session-a", json, null, System.currentTimeMillis()));
+        assertTrue("Expected error after close, got: " + after,
+                after.contains("\"error\""));
+        assertTrue("Expected -32600, got: " + after, after.contains("-32600"));
+    }
+
     // --- Real SSE transport integration ---
 
     @Test
@@ -513,10 +561,14 @@ public class McpServerTest {
     }
 
     private void initialize(RecordingStubTransport transport) {
-        transport.simulateIncomingMessage(new MessageContext("session-1",
+        initializeSession(transport, "session-1");
+    }
+
+    private void initializeSession(RecordingStubTransport transport, String sessionId) {
+        transport.simulateIncomingMessage(new MessageContext(sessionId,
                 "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}",
                 null, System.currentTimeMillis()));
-        transport.simulateIncomingMessage(new MessageContext("session-1",
+        transport.simulateIncomingMessage(new MessageContext(sessionId,
                 "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
                 null, System.currentTimeMillis()));
     }
@@ -572,6 +624,12 @@ public class McpServerTest {
         public String simulateIncomingMessage(MessageContext ctx) {
             if (messageHandler == null) return null;
             return messageHandler.onMessage(ctx);
+        }
+
+        public void simulateSessionClosed(String sessionId) {
+            if (messageHandler != null) {
+                messageHandler.onSessionClosed(sessionId);
+            }
         }
     }
 }

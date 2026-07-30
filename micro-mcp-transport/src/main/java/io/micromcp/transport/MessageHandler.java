@@ -14,4 +14,15 @@ public interface MessageHandler {
      * @return JSON string response to send back, or null if no response needed
      */
     String onMessage(MessageContext context);
+    /**
+     * Invoked when a transport detects that a session has ended.
+     *
+     * <p>The default implementation does nothing; session-aware transports should
+     * call this hook so the server can discard per-session state.
+     *
+     * @param sessionId the session that has ended
+     */
+    default void onSessionClosed(String sessionId) {
+        // no-op by default
+    }
 }

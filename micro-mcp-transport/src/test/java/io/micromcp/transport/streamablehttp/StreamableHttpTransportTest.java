@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 public class StreamableHttpTransportTest {
@@ -135,6 +136,205 @@ public class StreamableHttpTransportTest {
         RawResponse response = rawPost(port, "https://evil.example", "Bearer secret");
 
         assertTrue(response.statusLine.contains("403"));
+    }
+
+    @Test
+    public void postWithoutSessionHeader_returnsSessionIdHeaderOn200() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}";
+            }
+        });
+        transport.start();
+
+        HttpURLConnection connection = postConnection(port);
+        writeBody(connection);
+
+        assertEquals(200, connection.getResponseCode());
+        assertNotNull(connection.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID));
+    }
+
+    @Test
+    public void postNotification_returns202WithSessionIdHeader() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                return null;
+            }
+        });
+        transport.start();
+
+        HttpURLConnection connection = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        connection.setRequestMethod("POST");
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/json");
+        OutputStream output = connection.getOutputStream();
+        output.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}".getBytes(StandardCharsets.UTF_8));
+        output.close();
+
+        assertEquals(202, connection.getResponseCode());
+        assertNotNull(connection.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID));
+    }
+
+    @Test
+    public void postWithUnknownSessionId_returns404() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}";
+            }
+        });
+        transport.start();
+
+        HttpURLConnection connection = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        connection.setRequestMethod("POST");
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/json");
+        connection.setRequestProperty(StreamableHttpTransport.MCP_SESSION_ID, "unknown-session");
+        OutputStream output = connection.getOutputStream();
+        output.write("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}".getBytes(StandardCharsets.UTF_8));
+        output.close();
+
+        assertEquals(404, connection.getResponseCode());
+    }
+
+    @Test
+    public void postWithIssuedSessionId_succeeds() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}";
+            }
+        });
+        transport.start();
+
+        HttpURLConnection first = postConnection(port);
+        writeBody(first);
+        assertEquals(200, first.getResponseCode());
+        String sessionId = first.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID);
+        assertNotNull(sessionId);
+
+        HttpURLConnection second = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        second.setRequestMethod("POST");
+        second.setDoOutput(true);
+        second.setRequestProperty("Content-Type", "application/json");
+        second.setRequestProperty(StreamableHttpTransport.MCP_SESSION_ID, sessionId);
+        OutputStream output = second.getOutputStream();
+        output.write("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}".getBytes(StandardCharsets.UTF_8));
+        output.close();
+
+        assertEquals(200, second.getResponseCode());
+    }
+
+    @Test
+    public void deleteWithValidSession_terminatesSession() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}";
+            }
+        });
+        transport.start();
+
+        HttpURLConnection post = postConnection(port);
+        writeBody(post);
+        assertEquals(200, post.getResponseCode());
+        String sessionId = post.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID);
+
+        HttpURLConnection delete = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        delete.setRequestMethod("DELETE");
+        delete.setRequestProperty(StreamableHttpTransport.MCP_SESSION_ID, sessionId);
+        assertEquals(200, delete.getResponseCode());
+
+        HttpURLConnection reuse = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        reuse.setRequestMethod("POST");
+        reuse.setDoOutput(true);
+        reuse.setRequestProperty("Content-Type", "application/json");
+        reuse.setRequestProperty(StreamableHttpTransport.MCP_SESSION_ID, sessionId);
+        OutputStream output = reuse.getOutputStream();
+        output.write("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}".getBytes(StandardCharsets.UTF_8));
+        output.close();
+
+        assertEquals(404, reuse.getResponseCode());
+    }
+
+    @Test
+    public void deleteWithUnknownSession_returns404() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        transport.start();
+
+        HttpURLConnection delete = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        delete.setRequestMethod("DELETE");
+        delete.setRequestProperty(StreamableHttpTransport.MCP_SESSION_ID, "unknown-session");
+        assertEquals(404, delete.getResponseCode());
+    }
+
+    @Test
+    public void deleteWithoutSessionHeader_returns400() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        transport.start();
+
+        HttpURLConnection delete = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        delete.setRequestMethod("DELETE");
+        assertEquals(400, delete.getResponseCode());
+    }
+
+    @Test
+    public void delete_invokesOnSessionClosedCallback() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        final java.util.List<String> closed = new java.util.ArrayList<String>();
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}";
+            }
+
+            @Override
+            public void onSessionClosed(String sessionId) {
+                closed.add(sessionId);
+            }
+        });
+        transport.start();
+
+        HttpURLConnection post = postConnection(port);
+        writeBody(post);
+        assertEquals(200, post.getResponseCode());
+        String sessionId = post.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID);
+
+        HttpURLConnection delete = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        delete.setRequestMethod("DELETE");
+        delete.setRequestProperty(StreamableHttpTransport.MCP_SESSION_ID, sessionId);
+        assertEquals(200, delete.getResponseCode());
+
+        assertEquals(1, closed.size());
+        assertEquals(sessionId, closed.get(0));
+    }
+
+    @Test
+    public void getWithUnknownSessionId_returns404() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        transport.start();
+
+        HttpURLConnection connection = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        connection.setRequestMethod("GET");
+        connection.setRequestProperty(StreamableHttpTransport.MCP_SESSION_ID, "unknown-session");
+
+        assertEquals(404, connection.getResponseCode());
     }
 
     private TransportConfig config(int port) {

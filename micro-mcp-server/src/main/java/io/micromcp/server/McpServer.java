@@ -88,6 +88,11 @@ public class McpServer implements Lifecycle {
             public String onMessage(MessageContext context) {
                 return handleMessage(context);
             }
+
+            @Override
+            public void onSessionClosed(String sessionId) {
+                protocolHandler.endSession(sessionId);
+            }
         });
 
         transport.start();
@@ -137,7 +142,7 @@ public class McpServer implements Lifecycle {
                 }
             }
         } else {
-            responses = protocolHandler.handleBatch(requests);
+            responses = protocolHandler.handleBatch(sessionId(context), requests);
         }
 
         if (responses.isEmpty()) {
@@ -147,5 +152,10 @@ public class McpServer implements Lifecycle {
             return codec.encodeResponse(responses.get(0));
         }
         return codec.encodeResponses(responses);
+    }
+
+    private String sessionId(MessageContext context) {
+        String sessionId = context.getSessionId();
+        return sessionId != null ? sessionId : "default";
     }
 }

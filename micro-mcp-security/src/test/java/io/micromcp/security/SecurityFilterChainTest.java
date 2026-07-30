@@ -166,6 +166,36 @@ public class SecurityFilterChainTest {
         assertTrue(read[0]);
     }
 
+    @Test
+    public void testTerminalHandlerReceivesMessageContext() {
+        final MessageContext[] captured = new MessageContext[1];
+        RequestHandler terminal = new RequestHandler() {
+            @Override
+            public JsonRpcResponse handle(JsonRpcRequest request) {
+                return null;
+            }
+
+            @Override
+            public JsonRpcResponse handle(MessageContext context, JsonRpcRequest request) {
+                captured[0] = context;
+                JsonRpcResponse response = new JsonRpcResponse();
+                response.setId(request.getId());
+                response.setResult(Collections.singletonMap("ok", true));
+                return response;
+            }
+        };
+        SecurityFilterChain chain = new SecurityFilterChain(
+                Collections.<SecurityFilter>emptyList(), terminal);
+
+        MessageContext ctx = new MessageContext("terminal-session", "{}", null, System.currentTimeMillis());
+        JsonRpcResponse response = chain.process(ctx, request(5, "ping"));
+
+        assertNotNull(response);
+        assertNotNull(captured[0]);
+        assertEquals("terminal-session", captured[0].getSessionId());
+        assertEquals(5, response.getId());
+    }
+
     private MessageContext context() {
         return new MessageContext("session", "{}", null, System.currentTimeMillis());
     }

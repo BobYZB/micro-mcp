@@ -41,11 +41,13 @@ public class SecurityEndToEndTest {
     private McpServer mcpServer;
     private int restPort;
     private int mcpPort;
+    private String mcpSessionId;
 
     @Before
     public void setUp() throws Exception {
         restPort = findFreePort();
         mcpPort = findFreePort();
+        mcpSessionId = null;
         startMockRestServer();
     }
 
@@ -219,6 +221,8 @@ public class SecurityEndToEndTest {
         HttpResponse init = postJson(initializeRequest(1), null);
         assertEquals(200, init.code);
         assertTrue("Expected initialize success", init.body.contains("protocolVersion"));
+        mcpSessionId = init.header(StreamableHttpTransport.MCP_SESSION_ID);
+        assertNotNull("Expected Mcp-Session-Id header in initialize response", mcpSessionId);
 
         HttpResponse notification = postJson(initializedNotification(), null);
         assertEquals(202, notification.code);
@@ -229,6 +233,9 @@ public class SecurityEndToEndTest {
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setRequestMethod("POST");
         connection.setRequestProperty("Content-Type", "application/json");
+        if (mcpSessionId != null) {
+            connection.setRequestProperty(StreamableHttpTransport.MCP_SESSION_ID, mcpSessionId);
+        }
         if (extraHeaders != null) {
             for (Map.Entry<String, String> entry : extraHeaders.entrySet()) {
                 connection.setRequestProperty(entry.getKey(), entry.getValue());
@@ -255,8 +262,9 @@ public class SecurityEndToEndTest {
             }
             reader.close();
         }
+        Map<String, java.util.List<String>> responseHeaders = connection.getHeaderFields();
         connection.disconnect();
-        return new HttpResponse(code, body.toString());
+        return new HttpResponse(code, body.toString(), responseHeaders);
     }
 
     private String initializeRequest(int id) {
@@ -290,10 +298,27 @@ public class SecurityEndToEndTest {
     private static final class HttpResponse {
         final int code;
         final String body;
+        private final Map<String, java.util.List<String>> headers;
 
-        HttpResponse(int code, String body) {
+        HttpResponse(int code, String body, Map<String, java.util.List<String>> headers) {
             this.code = code;
             this.body = body;
+            this.headers = headers;
+        }
+
+        String header(String name) {
+            if (headers == null) {
+                return null;
+            }
+            for (Map.Entry<String, java.util.List<String>> entry : headers.entrySet()) {
+                if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(name)) {
+                    java.util.List<String> values = entry.getValue();
+                    if (values != null && !values.isEmpty()) {
+                        return values.get(0);
+                    }
+                }
+            }
+            return null;
         }
     }
 }

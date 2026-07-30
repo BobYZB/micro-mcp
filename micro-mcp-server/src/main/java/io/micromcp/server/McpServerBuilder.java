@@ -19,6 +19,7 @@ import io.micromcp.security.RequestHandler;
 import io.micromcp.security.SecurityFilterChain;
 import io.micromcp.security.SecurityModule;
 import io.micromcp.transport.McpTransport;
+import io.micromcp.transport.MessageContext;
 import io.micromcp.transport.SecurityConfig;
 import io.micromcp.transport.TransportConfig;
 import io.micromcp.transport.TransportRegistry;
@@ -167,6 +168,15 @@ public class McpServerBuilder {
                 @Override
                 public JsonRpcResponse handle(JsonRpcRequest request) {
                     return protocolHandler.handleRequest(request);
+                }
+
+                @Override
+                public JsonRpcResponse handle(MessageContext context, JsonRpcRequest request) {
+                    String sessionId = context.getSessionId();
+                    if (sessionId == null) {
+                        sessionId = "default";
+                    }
+                    return protocolHandler.handleRequest(sessionId, request);
                 }
             });
         }

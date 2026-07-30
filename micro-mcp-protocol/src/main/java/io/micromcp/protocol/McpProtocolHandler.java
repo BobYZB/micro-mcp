@@ -50,8 +50,9 @@ public class McpProtocolHandler {
     private static final int DEFAULT_PAGE_LIMIT = 100;
     private final String serverName;
     private final String serverVersion;
-    private volatile LifecycleState lifecycleState = LifecycleState.NEW;
-    private volatile String negotiatedProtocolVersion = LATEST_PROTOCOL_VERSION;
+    private static final String DEFAULT_SESSION = "default";
+    private final ConcurrentHashMap<String, SessionState> sessionStates =
+            new ConcurrentHashMap<String, SessionState>();
 
     public McpProtocolHandler(McpRegistry registry) {
         this(registry, "micro-mcp", "1.0.0");
@@ -96,8 +97,18 @@ public class McpProtocolHandler {
     /**
      * Handle a JSON-RPC request: route to the matching handler and return a response.
      * Never throws — all errors are captured as JSON-RPC error responses.
+     *
+     * <p>Uses the {@value #DEFAULT_SESSION} default session for backward compatibility
+     * with callers that are not session-aware.
      */
     public JsonRpcResponse handleRequest(JsonRpcRequest request) {
+        return handleRequest(DEFAULT_SESSION, request);
+    }
+
+    /**
+     * Handle a JSON-RPC request for a specific session.
+     */
+    public JsonRpcResponse handleRequest(String sessionId, JsonRpcRequest request) {
         if (request == null) {
             JsonRpcResponse response = new JsonRpcResponse();
             response.setError(new JsonRpcError(JsonRpcError.INVALID_REQUEST, "Request is null"));
@@ -108,7 +119,7 @@ public class McpProtocolHandler {
         JsonRpcResponse response = new JsonRpcResponse();
         response.setId(request.getId());
 
-        if (!isAllowedBeforeReady(request.getMethod())) {
+        if (!isAllowedBeforeReady(sessionId, request.getMethod())) {
             if (notification) {
                 return null;
             }
@@ -130,7 +141,7 @@ public class McpProtocolHandler {
         }
 
         try {
-            Object result = handler.handle(request.getParams());
+            Object result = handler.handle(sessionId, request.getParams());
             if (notification) {
                 return null;
             }
@@ -152,14 +163,26 @@ public class McpProtocolHandler {
     }
 
     public List<JsonRpcResponse> handleBatch(List<JsonRpcRequest> requests) {
+        return handleBatch(DEFAULT_SESSION, requests);
+    }
+
+    public List<JsonRpcResponse> handleBatch(String sessionId, List<JsonRpcRequest> requests) {
         List<JsonRpcResponse> responses = new ArrayList<JsonRpcResponse>();
         for (JsonRpcRequest request : requests) {
-            JsonRpcResponse response = handleRequest(request);
+            JsonRpcResponse response = handleRequest(sessionId, request);
             if (response != null) {
                 responses.add(response);
             }
         }
         return responses;
+    }
+
+    /**
+     * Discard all state for the given session. Called when the transport detects
+     * that the session has ended.
+     */
+    public void endSession(String sessionId) {
+        sessionStates.remove(sessionId);
     }
 
     // -------------------------------------------------------------------------
@@ -181,13 +204,29 @@ public class McpProtocolHandler {
         handlers.put("prompts/get", new PromptsGetHandler());
     }
 
-    private boolean isAllowedBeforeReady(String method) {
-        if (lifecycleState == LifecycleState.READY) {
+    private boolean isAllowedBeforeReady(String sessionId, String method) {
+        SessionState state = sessionState(sessionId);
+        if (state.lifecycleState == LifecycleState.READY) {
             return true;
         }
         return "initialize".equals(method)
                 || "notifications/initialized".equals(method)
                 || "ping".equals(method);
+    }
+
+    private SessionState sessionState(String sessionId) {
+        SessionState state = sessionStates.get(sessionId);
+        if (state == null) {
+            SessionState fresh = new SessionState();
+            SessionState existing = sessionStates.putIfAbsent(sessionId, fresh);
+            state = existing != null ? existing : fresh;
+        }
+        return state;
+    }
+
+    private static final class SessionState {
+        private volatile LifecycleState lifecycleState = LifecycleState.NEW;
+        private volatile String negotiatedProtocolVersion = LATEST_PROTOCOL_VERSION;
     }
 
     private enum LifecycleState {
@@ -259,11 +298,17 @@ public class McpProtocolHandler {
     private final class InitializeHandler implements MethodHandler {
         @Override
         public Object handle(Map<String, Object> params) throws JsonRpcException {
-            negotiatedProtocolVersion = negotiateProtocolVersion(params);
-            lifecycleState = LifecycleState.INITIALIZED;
+            return handle(DEFAULT_SESSION, params);
+        }
+
+        @Override
+        public Object handle(String sessionId, Map<String, Object> params) throws JsonRpcException {
+            SessionState state = sessionState(sessionId);
+            state.negotiatedProtocolVersion = negotiateProtocolVersion(params);
+            state.lifecycleState = LifecycleState.INITIALIZED;
 
             Map<String, Object> result = new LinkedHashMap<String, Object>();
-            result.put("protocolVersion", negotiatedProtocolVersion);
+            result.put("protocolVersion", state.negotiatedProtocolVersion);
 
             Map<String, Object> capabilities = new LinkedHashMap<String, Object>();
             capabilities.put("tools", Collections.singletonMap("listChanged", true));
@@ -298,12 +343,18 @@ public class McpProtocolHandler {
     private final class InitializedNotificationHandler implements MethodHandler {
         @Override
         public Object handle(Map<String, Object> params) throws JsonRpcException {
-            if (lifecycleState == LifecycleState.NEW) {
+            return handle(DEFAULT_SESSION, params);
+        }
+
+        @Override
+        public Object handle(String sessionId, Map<String, Object> params) throws JsonRpcException {
+            SessionState state = sessionState(sessionId);
+            if (state.lifecycleState == LifecycleState.NEW) {
                 throw new JsonRpcException(new JsonRpcError(
                         JsonRpcError.INVALID_REQUEST,
                         "Received initialized notification before initialize"));
             }
-            lifecycleState = LifecycleState.READY;
+            state.lifecycleState = LifecycleState.READY;
             return Collections.emptyMap();
         }
     }

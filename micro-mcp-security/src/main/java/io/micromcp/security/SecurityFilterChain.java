@@ -78,7 +78,7 @@ public final class SecurityFilterChain {
                 return filters.get(index).filter(ctx, req,
                         new Invocation(index + 1, ctx, req, attributes));
             }
-            return terminalHandler.handle(req);
+            return terminalHandler.handle(ctx, req);
         }
 
         @Override
