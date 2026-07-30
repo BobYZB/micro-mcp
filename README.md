@@ -22,6 +22,7 @@ micro-mcp/
 ├── micro-mcp-core/                       # 核心领域模型、接口、注解、SPI
 ├── micro-mcp-protocol/                   # MCP 协议（JSON-RPC 2.0）实现
 ├── micro-mcp-transport/                  # 传输层抽象 + 实现（SSE / Streamable HTTP / Stdio）
+├── micro-mcp-security/                   # 方法级安全过滤器链（认证 / 授权 / 限流）
 ├── micro-mcp-adapter/                    # 协议适配器抽象 + REST 适配器实现
 ├── micro-mcp-config/                     # 配置加载（properties / JSON）
 ├── micro-mcp-scanner/                    # 注解扫描和发现引擎
@@ -33,8 +34,9 @@ micro-mcp/
 ```
               sdk ──> server
 standalone ──> server
-server ──> protocol, transport, adapter, config, scanner
+server ──> protocol, transport, security, adapter, config, scanner
 protocol ──> core
+security ──> core, protocol, transport
 transport ──> core
 adapter ──> core
 config ──> core
@@ -45,8 +47,8 @@ scanner ──> core
 - `gson:2.10.1` — JSON 解析
 - `slf4j-api:1.7.36` — 日志门面
 - JDK 内置 `com.sun.net.httpserver` — SSE / Streamable HTTP 的 HTTP 服务器
-- `Java-WebSocket:1.5.4` — WebSocket 传输（计划支持，当前未使用）
-- `snakeyaml:1.33` — YAML 配置解析（计划支持，当前未使用）
+- `Java-WebSocket:1.5.4` — WebSocket 传输（已实现，实验性）
+- `snakeyaml:1.33` — YAML 配置解析（已实现）
 
 ---
 
@@ -171,15 +173,16 @@ public interface McpTransportFactory {  // SPI 发现
 - 基于 JDK 内置 `com.sun.net.httpserver`
 - `POST <basePath>` — 接受 JSON-RPC 消息并返回 JSON 响应
 - `GET <basePath>` — 打开 SSE 流用于服务器主动推送
-- 符合当前 MCP HTTP 传输模型
+- 基本实现当前 MCP HTTP 传输模型；session 生命周期校验（创建、验证、终止）仍在完善中，状态为 **Partial**
 
 ### Stdio 传输
 - 从 stdin 逐行读取 JSON-RPC 消息，响应写入 stdout
 - 适用于 Claude Desktop 等 CLI 客户端
 
-### WebSocket 传输（计划）
+### WebSocket 传输（实验性）
 - 基于 `Java-WebSocket` 库
 - 全双工通信
+- 已实现但属于非标准自定义传输；session 可靠性、消息顺序、重连等尚未达到生产级别。对应路线图 **P3-1 Experimental**。
 
 ---
 
@@ -230,20 +233,20 @@ public interface ProtocolAdapterFactory {  // SPI 发现
 
 ---
 
-## 7. 安全基线 (`micro-mcp-transport`)
+## 7. 安全 (`micro-mcp-transport` + `micro-mcp-security`)
+
+### 传输层安全基线
 
 当前版本在传输层提供最小可用的安全控制，满足公开传输场景的基本需求。
-
-### 当前能力
 
 - **绑定地址控制**：默认绑定 `127.0.0.1`，避免开发/测试时意外暴露到公网。
 - **Bearer Token 认证**：配置 `security.bearerToken` 后，HTTP 传输要求请求头 `Authorization: Bearer <token>`。
 - **CORS / Origin 校验**：配置 `security.allowedOrigins` 限制允许的请求来源；未启用安全时默认允许 `*`。
 - **安全开关**：`security.enabled` 统一控制上述校验是否生效。
 
-### 未来：完整安全模块（`micro-mcp-security`）
+### 方法级安全过滤器链 (`micro-mcp-security`)
 
-计划在后续版本引入独立的 `micro-mcp-security` 模块，采用过滤器链架构：
+已实现独立模块，采用过滤器链架构：
 
 ```
 Transport → SecurityFilterChain → ProtocolHandler
@@ -254,11 +257,13 @@ AuthenticationFilter (order=100)
             → MethodHandler
 ```
 
-包含组件：
-- 认证：`Authenticator`、`ApiKeyAuthenticator`、`JwtAuthenticator`、`AuthenticationFilter`
-- 授权：`Authorizer`、`RoleBasedAuthorizer`、`AclAuthorizer`、`AuthorizationFilter`
-- 速率限制：`RateLimiter`、`FixedWindowRateLimiter`、`SlidingWindowRateLimiter`、`RateLimitFilter`
-- 扩展错误码：-32001（认证失败）、-32002（授权拒绝）、-32003（速率限制超出）
+当前能力：
+- **认证**：`ApiKeyAuthenticator` 支持 `Authorization: Bearer <key>` 或 `X-API-Key`。
+- **授权**：`RoleBasedAuthorizer`（角色 → 资源模式）和 `AclAuthorizer`（用户 → 资源列表）。
+- **速率限制**：`FixedWindowRateLimiter`，支持按 session / 用户 / 工具 / 组合限流。
+- **扩展错误码**：`-32001`（认证失败）、`-32002`（授权拒绝）、`-32003`（速率限制超出）。
+
+状态：**Partial**。已接入 `McpServer` 和 `StandaloneMcpServer`，可通过 JSON/YAML 或 Java API 配置；`MicroMcp.Builder` 尚未接入方法级安全链，HTTP header 查找大小写敏感，限流状态无过期清理。JWT、滑动窗口限流已 deferred。
 
 ---
 
@@ -283,7 +288,7 @@ rest.readTimeout=30000
 security.enabled=false
 ```
 
-当前配置加载器同时支持 properties 和 JSON 格式文件。YAML 支持计划后续通过 snakeyaml 引入。
+当前配置加载器支持 `properties`、`json`、`yaml`、`yml` 格式文件。properties 适合简单键值；复杂的认证/授权/限流映射（如 `apiKeys`、`rolePermissions`、`acl`）需要通过 JSON/YAML 或 Java API 配置。
 
 ### 配置加载优先级（高覆盖低）
 1. 系统属性（`-Dmicro-mcp.transport.port=9090`）
@@ -349,7 +354,8 @@ McpServer server = McpServer.builder()
 
 ### 独立进程模式 (`micro-mcp-server`)
 - 主类：`io.micromcp.server.StandaloneMcpServer`
-- 用法：`java -jar micro-mcp-server-*.jar <config.properties>`
+- 用法（通过 Gradle Application Plugin 生成的启动脚本）：`micro-mcp-server <config.(properties|json|yaml|yml)>`
+- 直接 `java -jar micro-mcp-server-*.jar` 目前不可用，因为 JAR 尚未配置 `Main-Class` / fat-JAR 打包。对应路线图 **P0-4 Partial**。
 - 加载配置文件并构建服务器，注册 shutdown hook
 
 ### 嵌入式 SDK 模式 (`micro-mcp-sdk`)
@@ -400,10 +406,10 @@ McpServer mcp = MicroMcp.builder()
 9. 实现 `micro-mcp-sdk`：嵌入式 SDK 入口 MicroMcp
 10. 引入 SPI 工厂：`McpTransportFactory`、`ProtocolAdapterFactory`，通过 ServiceLoader 发现
 
-### Phase 5: 安全与扩展（未来）
-11. 实现 `micro-mcp-security`：认证/授权/速率限制过滤器链
-12. 实现 WebSocket 传输
-13. 引入 YAML 配置支持
+### Phase 5: 安全与扩展
+11. 实现 `micro-mcp-security`：认证/授权/速率限制过滤器链 — **Partial**
+12. 实现 WebSocket 传输 — **Experimental（路线图 P3-1）**
+13. 引入 YAML 配置支持 — **Implemented（路线图 P2-10）**
 
 ### Phase 6: 测试与验证
 14. 单元测试：各模块核心逻辑

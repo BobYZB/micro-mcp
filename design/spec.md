@@ -17,8 +17,8 @@ micro-mcp 是一个 Java 框架，将微服务接口以零代码方式注册为 
 |---|---|---|
 | gson | 2.10.1 | JSON 解析 |
 | slf4j-api | 1.7.36 | 日志门面 |
-| Java-WebSocket | 1.5.4 | WebSocket 传输（计划支持） |
-| snakeyaml | 1.33 | YAML 配置解析（计划支持） |
+| Java-WebSocket | 1.5.4 | WebSocket 传输（已实现，实验性） |
+| snakeyaml | 1.33 | YAML 配置解析（已实现） |
 | JDK com.sun.net.httpserver | 内置 | SSE / Streamable HTTP 的 HTTP 服务器 |
 
 ---
@@ -134,10 +134,11 @@ micro-mcp 是一个 Java 框架，将微服务接口以零代码方式注册为 
 - FR-004.10: 从 stdin 逐行读取 JSON-RPC 消息，响应写入 stdout
 - FR-004.11: 适用于 Claude Desktop 等 CLI 客户端
 
-**未来：WebSocket 传输**:
+**WebSocket 传输（已实现，实验性）**:
 
-- FR-004.12: 基于 `Java-WebSocket` 库实现（计划支持）
-- FR-004.13: 全双工通信（计划支持）
+- FR-004.12: 基于 `Java-WebSocket` 库实现
+- FR-004.13: 全双工通信
+- 状态：`Experimental`。当前为自定义传输，session 可靠性、消息顺序、重连等尚未达到生产级别。
 
 ---
 
@@ -183,20 +184,20 @@ micro-mcp 是一个 Java 框架，将微服务接口以零代码方式注册为 
 
 ---
 
-### FR-006: 安全基线
+### FR-006: 安全基线 (`micro-mcp-transport`) 与方法级安全 (`micro-mcp-security`)
 
-**模块**: `micro-mcp-transport`（当前）；未来独立模块 `micro-mcp-security`
+**模块**: `micro-mcp-transport`（传输层安全基线）；`micro-mcp-security`（方法级过滤器链）
 
-**需求描述**: 当前版本提供传输层最小安全控制；完整的安全过滤器链架构作为后续扩展计划。
+**需求描述**: 传输层提供最小安全控制；`micro-mcp-security` 提供方法级认证、授权、速率限制过滤器链。
 
-**当前功能点**:
+**传输层安全基线（Completed）**:
 
 - FR-006.1: 绑定地址控制，默认 `127.0.0.1`
 - FR-006.2: Bearer Token 认证（HTTP 传输）
 - FR-006.3: CORS / Origin 校验
 - FR-006.4: 统一安全开关 `security.enabled`
 
-**未来：过滤器链架构（`micro-mcp-security`）**
+**方法级过滤器链（`micro-mcp-security`，Partial）**:
 
 请求处理流程：`Transport → SecurityFilterChain → ProtocolHandler`
 
@@ -209,33 +210,39 @@ AuthenticationFilter (order=100)
 
 **认证** (`authn`):
 
-- FR-006.5: `Authenticator` 接口，支持多种认证方式（计划）
-- FR-006.6: `ApiKeyAuthenticator` — API Key 认证（查询 `ApiKeyStore`）（计划）
-- FR-006.7: `JwtAuthenticator` — JWT Bearer Token 认证（计划）
-- FR-006.8: `AuthenticationFilter` — `initialize` 和 `ping` 方法免认证（计划）
+- FR-006.5: `Authenticator` 接口 — Implemented
+- FR-006.6: `ApiKeyAuthenticator` — `Authorization: Bearer <key>` 或 `X-API-Key` — Implemented
+- FR-006.7: `JwtAuthenticator` — Deferred
+- FR-006.8: `AuthenticationFilter` — `initialize`、`notifications/initialized`、`ping` 免认证 — Implemented
 
 **授权** (`authz`):
 
-- FR-006.9: `Authorizer` 接口（计划）
-- FR-006.10: `RoleBasedAuthorizer` — 基于角色的授权（角色 → 工具名模式匹配）（计划）
-- FR-006.11: `AclAuthorizer` — 基于 ACL 的授权（用户 → 工具名列表）（计划）
-- FR-006.12: `AuthorizationFilter` — 拦截 `tools/call` 和 `resources/read`（计划）
+- FR-006.9: `Authorizer` 接口 — Implemented
+- FR-006.10: `RoleBasedAuthorizer` — 基于角色的授权（角色 → 资源模式匹配）— Implemented
+- FR-006.11: `AclAuthorizer` — 基于 ACL 的授权（用户 → 资源列表）— Implemented
+- FR-006.12: `AuthorizationFilter` — 拦截 `tools/call` 和 `resources/read` — Implemented
 
 **速率限制** (`ratelimit`):
 
-- FR-006.13: `RateLimiter` 接口（计划）
-- FR-006.14: `FixedWindowRateLimiter` — 固定窗口计数器（ConcurrentHashMap + AtomicInteger）（计划）
-- FR-006.15: `SlidingWindowRateLimiter` — 滑动窗口（时间戳队列）（计划）
-- FR-006.16: `RateLimitFilter` — 安全过滤器（计划）
-- FR-006.17: `RateLimitKeyStrategy` — 限流键策略：按会话 / 按用户 / 按工具 / 组合（计划）
+- FR-006.13: `RateLimiter` 接口 — Implemented
+- FR-006.14: `FixedWindowRateLimiter` — 固定窗口计数器 — Implemented
+- FR-006.15: `SlidingWindowRateLimiter` — Deferred
+- FR-006.16: `RateLimitFilter` — 安全过滤器 — Implemented
+- FR-006.17: `RateLimitKeyStrategy` — 限流键策略：按会话 / 按用户 / 按工具 / 组合 — Implemented
+
+已知缺口（Partial 原因）：
+- `MicroMcp.Builder` 尚未把方法级安全配置传给 `McpServerBuilder`。
+- `ApiKeyAuthenticator` header 查找大小写敏感。
+- `FixedWindowRateLimiter` 不清理过期 key。
+- Properties 格式无法表达 `apiKeys`、`rolePermissions`、`acl` 等复杂映射。
 
 **安全错误码**:
 
 | 错误码 | 含义 |
 |---|---|
-| -32001 | 认证失败（计划） |
-| -32002 | 授权拒绝（计划） |
-| -32003 | 速率限制超出（附带 retryAfterMs）（计划） |
+| -32001 | 认证失败 |
+| -32002 | 授权拒绝 |
+| -32003 | 速率限制超出（附带 retryAfterMs）|
 
 ---
 
@@ -288,20 +295,23 @@ AuthenticationFilter (order=100)
 
 **模块**: `micro-mcp-config`
 
-**需求描述**: 提供配置加载功能，支持 properties 和 JSON 格式。
+**需求描述**: 提供配置加载功能，支持 properties、JSON、YAML 格式。
 
 **功能点**:
 
 - FR-010.1: `McpServerConfig` — 根配置 POJO，包含 `Server`、`Transport`、`RestAdapter`、`Security` 等嵌套类
-- FR-010.2: `McpConfigLoader` — 加载引擎，支持 properties / JSON + 反射式系统属性覆盖
+- FR-010.2: `McpConfigLoader` — 加载引擎，支持 properties / JSON / YAML + 反射式系统属性覆盖
 
 **配置加载优先级**（高覆盖低）:
 
 1. 系统属性（`-Dmicro-mcp.transport.port=9090`）
-2. 配置文件（properties 或 JSON）
+2. 配置文件（properties、JSON 或 YAML）
 3. 内置默认值
 
-> YAML 支持计划后续通过 snakeyaml 引入。
+**格式能力差异**:
+- properties 适合简单键值配置。
+- JSON/YAML 可以表达复杂的嵌套结构，例如 `security.apiKeys`、`security.rolePermissions`、`security.acl`。
+- 复杂安全映射若使用 properties 需通过 Java API 或 JSON/YAML 配置。
 
 ---
 
@@ -342,7 +352,8 @@ scanner ──> core
 | Phase 2 | 协议层 | protocol、transport（SSE / Streamable HTTP / Stdio） |
 | Phase 3 | REST 适配器 | adapter |
 | Phase 4 | 组装与运行 | server、sdk |
-| Phase 5 | 安全与扩展（未来） | security、WebSocket 传输、YAML 配置 |
+| Phase 5 | 安全与扩展 | security（Partial）、WebSocket（Experimental）、YAML（Implemented） |
+
 | Phase 6 | 测试与验证 | 单元测试、集成测试、示例项目 |
 
 ---

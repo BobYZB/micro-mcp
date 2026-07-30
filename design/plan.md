@@ -53,7 +53,7 @@ Transport → 响应返回 Client
 
 传输层在执行 HTTP 请求校验时应用当前安全基线：绑定地址、Bearer Token、CORS / Origin 校验。
 
-**未来：安全过滤器链（`micro-mcp-security`）**
+**当前流程（含 `micro-mcp-security`，Partial）**
 
 ```
 Client
@@ -62,7 +62,7 @@ Client
 Transport
   │
   ▼
-SecurityFilterChain
+SecurityFilterChain (optional; when security.enabled)
   │  AuthenticationFilter (order=100)
   │  AuthorizationFilter  (order=200)
   │  RateLimitFilter      (order=300)
@@ -72,6 +72,8 @@ McpProtocolHandler
   ▼
 MethodHandler
 ```
+
+当未配置方法级安全链时，请求仍按原始流程直接由 `Transport → McpProtocolHandler` 处理。
 
 ### 1.3 SPI 插件机制
 
@@ -84,10 +86,13 @@ MethodHandler
   - SPI 文件：`META-INF/services/io.micromcp.adapter.ProtocolAdapterFactory`
   - 内置实现：`rest`
 
+已扩展的 SPI（`micro-mcp-security`）：
+
+- `Authenticator` / `Authorizer` / `RateLimiter` — 安全过滤器链插件，当前为接口契约，未通过 `ServiceLoader` 自动发现；由 `SecurityModule` 根据配置直接组装。
+
 未来可扩展的 SPI：
 
 - `DiscoveryStrategy` — 端点发现策略插件（注解扫描 / OpenAPI 解析）
-- `Authenticator` / `Authorizer` / `RateLimiter` — 安全过滤器链插件（`micro-mcp-security`）
 
 新增插件只需实现对应 SPI 接口，并在 classpath 的 `META-INF/services/` 下注册实现类全限定名。
 
@@ -123,7 +128,7 @@ MethodHandler
                         └────────┘      └────────┘
 ```
 
-> 注：`security` 为当前 `micro-mcp-transport` 中的安全基线；未来独立为 `micro-mcp-security` 模块后再加入依赖图。
+> 注：`security` 既包含 `micro-mcp-transport` 中的传输层安全基线，也包含已独立的 `micro-mcp-security` 方法级过滤器链模块。`micro-mcp-security` 依赖 `core`、`protocol`、`transport`。
 
 ---
 
@@ -354,9 +359,9 @@ public class RestRequestBody {
 }
 ```
 
-### 2.5 安全模块数据结构（未来 `micro-mcp-security`）
+### 2.5 安全模块数据结构 (`micro-mcp-security`)
 
-以下数据结构描述计划中的独立安全模块，当前版本仅在 `micro-mcp-transport` 中提供安全基线。
+`micro-mcp-security` 已作为独立模块实现，提供方法级认证、授权和速率限制。当前状态为 **Partial**（已接入 server/standalone，SDK 接入和 header 大小写敏感等细节待完善）。
 
 #### SecurityContext — 安全上下文
 
