@@ -218,13 +218,15 @@ public class SecurityEndToEndTest {
     }
 
     private void doInitialize() throws IOException {
-        HttpResponse init = postJson(initializeRequest(1), null);
+        Map<String, String> legacyHeaders = new HashMap<String, String>();
+        legacyHeaders.put("MCP-Protocol-Version", "2025-11-25");
+        HttpResponse init = postJson(initializeRequest(1), legacyHeaders);
         assertEquals(200, init.code);
         assertTrue("Expected initialize success", init.body.contains("protocolVersion"));
         mcpSessionId = init.header(StreamableHttpTransport.MCP_SESSION_ID);
         assertNotNull("Expected Mcp-Session-Id header in initialize response", mcpSessionId);
 
-        HttpResponse notification = postJson(initializedNotification(), null);
+        HttpResponse notification = postJson(initializedNotification(), legacyHeaders);
         assertEquals(202, notification.code);
     }
 

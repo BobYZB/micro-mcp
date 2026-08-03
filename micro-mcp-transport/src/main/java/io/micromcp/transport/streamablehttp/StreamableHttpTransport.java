@@ -4,6 +4,8 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import io.micromcp.core.McpException;
+import io.micromcp.core.ProtocolEra;
+import io.micromcp.core.ProtocolVersion;
 import io.micromcp.transport.McpTransport;
 import io.micromcp.transport.MessageContext;
 import io.micromcp.transport.MessageHandler;
@@ -31,18 +33,27 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Streamable HTTP transport for MCP.
  *
- * <p>Uses one endpoint:
+ * <p>Supports both the legacy (stateful, session-based) model and the modern
+ * (stateless) model on the same endpoint:
  * <ul>
  *   <li>{@code POST <basePath>} accepts JSON-RPC messages and returns a JSON response.</li>
- *   <li>{@code GET <basePath>} opens an SSE stream for server-initiated messages.</li>
- *   <li>{@code DELETE <basePath>} terminates the session.</li>
+ *   <li>{@code GET <basePath>} opens an SSE stream for server-initiated messages (legacy only in MVP).</li>
+ *   <li>{@code DELETE <basePath>} terminates the session (legacy only in MVP).</li>
+ * </ul>
+ *
+ * <p>Era detection rules:
+ * <ul>
+ *   <li>POST without {@code MCP-Protocol-Version} defaults to modern (stateless).</li>
+ *   <li>POST with {@code MCP-Protocol-Version: 2026-07-28} (or later) is modern.</li>
+ *   <li>POST with {@code MCP-Protocol-Version: 2025-11-25} (or earlier) is legacy.</li>
+ *   <li>GET/DELETE without the header remain legacy for backwards compatibility.</li>
  * </ul>
  */
 @SuppressWarnings("restriction")
 public class StreamableHttpTransport implements McpTransport {
 
     public static final String MCP_SESSION_ID = "Mcp-Session-Id";
-    public static final String MCP_PROTOCOL_VERSION = "MCP-Protocol-Version";
+    public static final String MCP_PROTOCOL_VERSION = ProtocolVersion.HEADER_NAME;
 
     private static final Logger log = LoggerFactory.getLogger(StreamableHttpTransport.class);
 
@@ -158,18 +169,27 @@ public class StreamableHttpTransport implements McpTransport {
     }
 
     private void handlePost(HttpExchange exchange) throws IOException {
-        String sessionId = ensureOrValidateSession(exchange);
-        if (sessionId == null) {
-            return;
+        boolean modern = isModernPost(exchange);
+        String sessionId;
+        if (modern) {
+            sessionId = null;
+        } else {
+            sessionId = ensureOrValidateSession(exchange);
+            if (sessionId == null) {
+                return;
+            }
         }
 
         String body = readBody(exchange);
         Map<String, String> headers = extractHeaders(exchange);
         String response = messageHandler != null
-                ? messageHandler.onMessage(new MessageContext(sessionId, body, headers, System.currentTimeMillis()))
+                ? messageHandler.onMessage(new MessageContext(sessionId, body, headers,
+                        System.currentTimeMillis(), getType()))
                 : null;
 
-        exchange.getResponseHeaders().set(MCP_SESSION_ID, sessionId);
+        if (!modern) {
+            exchange.getResponseHeaders().set(MCP_SESSION_ID, sessionId);
+        }
         if (response == null || response.isEmpty()) {
             exchange.sendResponseHeaders(202, -1);
             return;
@@ -187,7 +207,7 @@ public class StreamableHttpTransport implements McpTransport {
     }
 
     /**
-     * Resolves the session for the request.
+     * Resolves the session for a legacy request.
      *
      * <ul>
      *   <li>No header → create a new session.</li>
@@ -210,6 +230,11 @@ public class StreamableHttpTransport implements McpTransport {
     }
 
     private void handleGet(HttpExchange exchange) throws IOException {
+        if (isModernRequest(exchange, false)) {
+            exchange.sendResponseHeaders(405, -1);
+            return;
+        }
+
         String sessionId = ensureOrValidateSession(exchange);
         if (sessionId == null) {
             return;
@@ -248,6 +273,11 @@ public class StreamableHttpTransport implements McpTransport {
     }
 
     private void handleDelete(HttpExchange exchange) throws IOException {
+        if (isModernRequest(exchange, false)) {
+            exchange.sendResponseHeaders(405, -1);
+            return;
+        }
+
         String sessionId = exchange.getRequestHeaders().getFirst(MCP_SESSION_ID);
         if (sessionId == null || sessionId.isEmpty()) {
             exchange.sendResponseHeaders(400, -1);
@@ -267,6 +297,23 @@ public class StreamableHttpTransport implements McpTransport {
             messageHandler.onSessionClosed(sessionId);
         }
         exchange.sendResponseHeaders(200, -1);
+    }
+
+    private boolean isModernPost(HttpExchange exchange) {
+        return isModernRequest(exchange, true);
+    }
+
+    private boolean isModernRequest(HttpExchange exchange, boolean defaultWhenNoHeader) {
+        String header = exchange.getRequestHeaders().getFirst(MCP_PROTOCOL_VERSION);
+        if (header == null || header.isEmpty()) {
+            return defaultWhenNoHeader;
+        }
+        ProtocolVersion version = ProtocolVersion.parse(header);
+        if (version == null) {
+            // Unknown version: treat as modern to avoid creating a legacy session.
+            return true;
+        }
+        return version.getEra() == ProtocolEra.MODERN;
     }
 
     private Map<String, String> extractHeaders(HttpExchange exchange) {

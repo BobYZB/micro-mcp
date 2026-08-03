@@ -17,6 +17,7 @@ import java.util.Collections;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class StreamableHttpTransportTest {
@@ -139,7 +140,7 @@ public class StreamableHttpTransportTest {
     }
 
     @Test
-    public void postWithoutSessionHeader_returnsSessionIdHeaderOn200() throws Exception {
+    public void postWithoutHeader_isModernAndDoesNotReturnSessionId() throws Exception {
         int port = findFreePort();
         transport = new StreamableHttpTransport(config(port));
         transport.setMessageHandler(new MessageHandler() {
@@ -154,11 +155,12 @@ public class StreamableHttpTransportTest {
         writeBody(connection);
 
         assertEquals(200, connection.getResponseCode());
-        assertNotNull(connection.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID));
+        assertNull("Headerless POST on streamable-http defaults to modern (stateless)",
+                connection.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID));
     }
 
     @Test
-    public void postNotification_returns202WithSessionIdHeader() throws Exception {
+    public void postNotificationWithoutHeader_isModernAndDoesNotReturnSessionId() throws Exception {
         int port = findFreePort();
         transport = new StreamableHttpTransport(config(port));
         transport.setMessageHandler(new MessageHandler() {
@@ -173,6 +175,52 @@ public class StreamableHttpTransportTest {
         connection.setRequestMethod("POST");
         connection.setDoOutput(true);
         connection.setRequestProperty("Content-Type", "application/json");
+        OutputStream output = connection.getOutputStream();
+        output.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}".getBytes(StandardCharsets.UTF_8));
+        output.close();
+
+        assertEquals(202, connection.getResponseCode());
+        assertNull("Headerless POST notification on streamable-http defaults to modern (stateless)",
+                connection.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID));
+    }
+
+    @Test
+    public void legacyPostWithoutSessionHeader_returnsSessionIdHeaderOn200() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}";
+            }
+        });
+        transport.start();
+
+        HttpURLConnection connection = postConnection(port);
+        connection.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2025-11-25");
+        writeBody(connection);
+
+        assertEquals(200, connection.getResponseCode());
+        assertNotNull(connection.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID));
+    }
+
+    @Test
+    public void legacyPostNotification_returns202WithSessionIdHeader() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                return null;
+            }
+        });
+        transport.start();
+
+        HttpURLConnection connection = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        connection.setRequestMethod("POST");
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/json");
+        connection.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2025-11-25");
         OutputStream output = connection.getOutputStream();
         output.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}".getBytes(StandardCharsets.UTF_8));
         output.close();
@@ -197,6 +245,7 @@ public class StreamableHttpTransportTest {
         connection.setRequestMethod("POST");
         connection.setDoOutput(true);
         connection.setRequestProperty("Content-Type", "application/json");
+        connection.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2025-11-25");
         connection.setRequestProperty(StreamableHttpTransport.MCP_SESSION_ID, "unknown-session");
         OutputStream output = connection.getOutputStream();
         output.write("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}".getBytes(StandardCharsets.UTF_8));
@@ -218,6 +267,7 @@ public class StreamableHttpTransportTest {
         transport.start();
 
         HttpURLConnection first = postConnection(port);
+        first.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2025-11-25");
         writeBody(first);
         assertEquals(200, first.getResponseCode());
         String sessionId = first.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID);
@@ -227,6 +277,7 @@ public class StreamableHttpTransportTest {
         second.setRequestMethod("POST");
         second.setDoOutput(true);
         second.setRequestProperty("Content-Type", "application/json");
+        second.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2025-11-25");
         second.setRequestProperty(StreamableHttpTransport.MCP_SESSION_ID, sessionId);
         OutputStream output = second.getOutputStream();
         output.write("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}".getBytes(StandardCharsets.UTF_8));
@@ -248,6 +299,7 @@ public class StreamableHttpTransportTest {
         transport.start();
 
         HttpURLConnection post = postConnection(port);
+        post.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2025-11-25");
         writeBody(post);
         assertEquals(200, post.getResponseCode());
         String sessionId = post.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID);
@@ -261,6 +313,7 @@ public class StreamableHttpTransportTest {
         reuse.setRequestMethod("POST");
         reuse.setDoOutput(true);
         reuse.setRequestProperty("Content-Type", "application/json");
+        reuse.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2025-11-25");
         reuse.setRequestProperty(StreamableHttpTransport.MCP_SESSION_ID, sessionId);
         OutputStream output = reuse.getOutputStream();
         output.write("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}".getBytes(StandardCharsets.UTF_8));
@@ -311,6 +364,7 @@ public class StreamableHttpTransportTest {
         transport.start();
 
         HttpURLConnection post = postConnection(port);
+        post.setRequestProperty("MCP-Protocol-Version", "2025-11-25");
         writeBody(post);
         assertEquals(200, post.getResponseCode());
         String sessionId = post.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID);

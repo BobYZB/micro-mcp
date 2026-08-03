@@ -47,6 +47,7 @@ public class McpServerConfig {
     public static class Server {
         private String name = "micro-mcp";
         private String version = "1.0.0";
+        private String protocolVersion = "2026-07-28";
 
         public String getName() {
             return name;
@@ -62,6 +63,14 @@ public class McpServerConfig {
 
         public void setVersion(String version) {
             this.version = version;
+        }
+
+        public String getProtocolVersion() {
+            return protocolVersion;
+        }
+
+        public void setProtocolVersion(String protocolVersion) {
+            this.protocolVersion = protocolVersion;
         }
     }
 

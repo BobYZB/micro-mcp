@@ -4,6 +4,7 @@ import io.micromcp.core.DefaultMcpRegistry;
 import io.micromcp.core.Lifecycle;
 import io.micromcp.core.McpException;
 import io.micromcp.core.McpRegistry;
+import io.micromcp.core.ProtocolEra;
 import io.micromcp.adapter.ProtocolAdapter;
 import io.micromcp.security.SecurityFilterChain;
 import io.micromcp.protocol.JsonRpcCodec;
@@ -11,7 +12,7 @@ import io.micromcp.protocol.JsonRpcException;
 import io.micromcp.protocol.JsonRpcRequest;
 import io.micromcp.protocol.JsonRpcResponse;
 import io.micromcp.protocol.JsonRpcError;
-import io.micromcp.protocol.McpProtocolHandler;
+import io.micromcp.protocol.ProtocolHandler;
 import io.micromcp.transport.McpTransport;
 import io.micromcp.transport.MessageContext;
 import io.micromcp.transport.MessageHandler;
@@ -35,20 +36,23 @@ public class McpServer implements Lifecycle {
 
     private final McpTransport transport;
     private final McpRegistry registry;
-    private final McpProtocolHandler protocolHandler;
+    private final ProtocolHandler protocolHandler;
     private final JsonRpcCodec codec;
     private final List<ProtocolAdapter> adapters;
     private final SecurityFilterChain securityFilterChain;
+    private final ProtocolEraDetector eraDetector;
 
     McpServer(McpTransport transport, McpRegistry registry,
-              McpProtocolHandler protocolHandler, JsonRpcCodec codec,
-              List<ProtocolAdapter> adapters, SecurityFilterChain securityFilterChain) {
+              ProtocolHandler protocolHandler, JsonRpcCodec codec,
+              List<ProtocolAdapter> adapters, SecurityFilterChain securityFilterChain,
+              ProtocolEraDetector eraDetector) {
         this.transport = transport;
         this.registry = registry;
         this.protocolHandler = protocolHandler;
         this.codec = codec;
         this.adapters = Collections.unmodifiableList(new ArrayList<ProtocolAdapter>(adapters));
         this.securityFilterChain = securityFilterChain;
+        this.eraDetector = eraDetector;
     }
 
     /**
@@ -142,7 +146,15 @@ public class McpServer implements Lifecycle {
                 }
             }
         } else {
-            responses = protocolHandler.handleBatch(sessionId(context), requests);
+            String sessionId = sessionId(context);
+            responses = new ArrayList<JsonRpcResponse>();
+            for (JsonRpcRequest request : requests) {
+                ProtocolEra era = eraDetector.detect(context, request);
+                JsonRpcResponse response = protocolHandler.handleRequest(sessionId, era, request);
+                if (response != null) {
+                    responses.add(response);
+                }
+            }
         }
 
         if (responses.isEmpty()) {

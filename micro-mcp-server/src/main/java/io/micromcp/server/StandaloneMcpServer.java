@@ -80,6 +80,7 @@ public final class StandaloneMcpServer {
         McpServerBuilder builder = McpServer.builder()
                 .serverName(config.getServer().getName())
                 .serverVersion(config.getServer().getVersion())
+                .protocolVersion(config.getServer().getProtocolVersion())
                 .transport(TransportRegistry.create(transportConfig))
                 .restAdapter(adapterConfig)
                 .securityConfig(methodSecurityConfig);

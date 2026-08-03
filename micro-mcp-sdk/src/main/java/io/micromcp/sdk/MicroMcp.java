@@ -30,6 +30,7 @@ public final class MicroMcp {
     public static final class Builder {
         private String serverName = "micro-mcp";
         private String serverVersion = "1.0.0";
+        private String protocolVersion = io.micromcp.core.ProtocolVersion.DEFAULT_MODERN.getValue();
         private McpTransport transport;
         private TransportConfig managedTransportConfig;
         private final SecurityConfig securityConfig = new SecurityConfig();
@@ -48,6 +49,18 @@ public final class MicroMcp {
 
         public Builder serverVersion(String serverVersion) {
             this.serverVersion = serverVersion;
+            return this;
+        }
+
+        /**
+         * Set the default/advertised MCP protocol version. Defaults to the modern
+         * protocol version (2026-07-28).
+         */
+        public Builder protocolVersion(String protocolVersion) {
+            if (protocolVersion == null || protocolVersion.isEmpty()) {
+                throw new IllegalArgumentException("protocolVersion cannot be null or empty");
+            }
+            this.protocolVersion = protocolVersion;
             return this;
         }
 
@@ -216,7 +229,8 @@ public final class MicroMcp {
         public McpServer build() {
             McpServerBuilder builder = McpServer.builder()
                     .serverName(serverName)
-                    .serverVersion(serverVersion);
+                    .serverVersion(serverVersion)
+                    .protocolVersion(protocolVersion);
 
             if (transport == null) {
                 sseTransport("127.0.0.1", 8080);

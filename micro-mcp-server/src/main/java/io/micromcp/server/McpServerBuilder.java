@@ -9,10 +9,15 @@ import io.micromcp.core.McpRegistry;
 import io.micromcp.core.PromptDefinition;
 import io.micromcp.core.ResourceDefinition;
 import io.micromcp.core.ToolDefinition;
+import io.micromcp.core.ProtocolEra;
+import io.micromcp.core.ProtocolVersion;
+import io.micromcp.protocol.EraRoutingProtocolHandler;
 import io.micromcp.protocol.JsonRpcCodec;
 import io.micromcp.protocol.JsonRpcRequest;
 import io.micromcp.protocol.JsonRpcResponse;
 import io.micromcp.protocol.McpProtocolHandler;
+import io.micromcp.protocol.ModernProtocolHandler;
+import io.micromcp.protocol.ProtocolHandler;
 import io.micromcp.scanner.ClassScanner;
 import io.micromcp.scanner.ScanResult;
 import io.micromcp.security.RequestHandler;
@@ -44,6 +49,7 @@ public class McpServerBuilder {
     private final List<String> openApiSpecs = new ArrayList<String>();
     private SecurityFilterChain securityFilterChain;
     private SecurityConfig securityConfig;
+    private String protocolVersion = ProtocolVersion.DEFAULT_MODERN.getValue();
 
     McpServerBuilder() {
     }
@@ -88,6 +94,19 @@ public class McpServerBuilder {
 
     public McpServerBuilder serverVersion(String serverVersion) {
         this.serverVersion = serverVersion;
+        return this;
+    }
+
+    /**
+     * Set the default/advertised MCP protocol version. This version is used for
+     * modern {@code server/discover} responses and as the fallback when a client
+     * does not declare a protocol version.
+     */
+    public McpServerBuilder protocolVersion(String protocolVersion) {
+        if (protocolVersion == null || protocolVersion.isEmpty()) {
+            throw new IllegalArgumentException("protocolVersion cannot be null or empty");
+        }
+        this.protocolVersion = protocolVersion;
         return this;
     }
 
@@ -158,16 +177,25 @@ public class McpServerBuilder {
         McpRegistry effectiveRegistry = registry != null ? registry : new DefaultMcpRegistry();
         List<ProtocolAdapter> adapters = new ArrayList<ProtocolAdapter>();
         registerDiscoveredTools(effectiveRegistry, adapters);
-        final McpProtocolHandler protocolHandler = new McpProtocolHandler(
+
+        final McpProtocolHandler legacyHandler = new McpProtocolHandler(
                 effectiveRegistry, serverName, serverVersion);
+        final ModernProtocolHandler modernHandler = new ModernProtocolHandler(
+                effectiveRegistry, serverName, serverVersion, protocolVersion);
+        final ProtocolHandler protocolHandler = new EraRoutingProtocolHandler(
+                legacyHandler, modernHandler);
+        final ProtocolEraDetector eraDetector = new ProtocolEraDetector(protocolVersion);
+
         JsonRpcCodec codec = new JsonRpcCodec();
 
         SecurityFilterChain effectiveChain = securityFilterChain;
         if (effectiveChain == null && securityConfig != null && securityConfig.isEnabled()) {
             effectiveChain = SecurityModule.fromConfig(securityConfig, new RequestHandler() {
+                private final ProtocolEra defaultEra = defaultEraFor(protocolVersion);
+
                 @Override
                 public JsonRpcResponse handle(JsonRpcRequest request) {
-                    return protocolHandler.handleRequest(request);
+                    return protocolHandler.handleRequest("default", defaultEra, request);
                 }
 
                 @Override
@@ -176,12 +204,18 @@ public class McpServerBuilder {
                     if (sessionId == null) {
                         sessionId = "default";
                     }
-                    return protocolHandler.handleRequest(sessionId, request);
+                    return protocolHandler.handleRequest(sessionId,
+                            eraDetector.detect(context, request), request);
+                }
+
+                private ProtocolEra defaultEraFor(String version) {
+                    ProtocolVersion parsed = ProtocolVersion.parse(version);
+                    return parsed != null ? parsed.getEra() : ProtocolEra.LEGACY;
                 }
             });
         }
 
-        return new McpServer(transport, effectiveRegistry, protocolHandler, codec, adapters, effectiveChain);
+        return new McpServer(transport, effectiveRegistry, protocolHandler, codec, adapters, effectiveChain, eraDetector);
     }
 
     private void registerDiscoveredTools(McpRegistry registry, List<ProtocolAdapter> adapters) {

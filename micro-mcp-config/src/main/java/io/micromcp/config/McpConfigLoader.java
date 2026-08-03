@@ -60,6 +60,7 @@ public final class McpConfigLoader {
 
         config.getServer().setName(properties.getProperty("server.name", config.getServer().getName()));
         config.getServer().setVersion(properties.getProperty("server.version", config.getServer().getVersion()));
+        config.getServer().setProtocolVersion(properties.getProperty("server.protocolVersion", config.getServer().getProtocolVersion()));
 
         config.getTransport().setType(properties.getProperty("transport.type", config.getTransport().getType()));
         config.getTransport().setHost(properties.getProperty("transport.host", config.getTransport().getHost()));
