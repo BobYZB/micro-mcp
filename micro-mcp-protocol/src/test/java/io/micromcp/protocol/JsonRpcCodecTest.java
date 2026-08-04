@@ -145,6 +145,73 @@ public class JsonRpcCodecTest {
         codec.decodeRequest(null);
     }
 
+    @Test
+    public void testDecodeMissingJsonrpcReturnsInvalidRequest() {
+        try {
+            codec.decodeRequest("{\"id\":1,\"method\":\"ping\"}");
+        } catch (JsonRpcException e) {
+            assertEquals(JsonRpcError.INVALID_REQUEST, e.getError().getCode());
+            assertTrue(e.getError().getMessage().contains("jsonrpc"));
+        }
+    }
+
+    @Test
+    public void testDecodeWrongJsonrpcVersionReturnsInvalidRequest() {
+        try {
+            codec.decodeRequest("{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"ping\"}");
+        } catch (JsonRpcException e) {
+            assertEquals(JsonRpcError.INVALID_REQUEST, e.getError().getCode());
+        }
+    }
+
+    @Test
+    public void testDecodeMethodNotStringReturnsInvalidRequest() {
+        try {
+            codec.decodeRequest("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":123}");
+        } catch (JsonRpcException e) {
+            assertEquals(JsonRpcError.INVALID_REQUEST, e.getError().getCode());
+            assertTrue(e.getError().getMessage().contains("method"));
+        }
+    }
+
+    @Test
+    public void testDecodeEmptyMethodReturnsInvalidRequest() {
+        try {
+            codec.decodeRequest("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"\"}");
+        } catch (JsonRpcException e) {
+            assertEquals(JsonRpcError.INVALID_REQUEST, e.getError().getCode());
+        }
+    }
+
+    @Test
+    public void testDecodeParamsNotObjectReturnsInvalidRequest() {
+        try {
+            codec.decodeRequest("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":[]}");
+        } catch (JsonRpcException e) {
+            assertEquals(JsonRpcError.INVALID_REQUEST, e.getError().getCode());
+            assertTrue(e.getError().getMessage().contains("params"));
+        }
+    }
+
+    @Test
+    public void testDecodeIdObjectReturnsInvalidRequest() {
+        try {
+            codec.decodeRequest("{\"jsonrpc\":\"2.0\",\"id\":{\"x\":1},\"method\":\"ping\"}");
+        } catch (JsonRpcException e) {
+            assertEquals(JsonRpcError.INVALID_REQUEST, e.getError().getCode());
+            assertTrue(e.getError().getMessage().contains("id"));
+        }
+    }
+
+    @Test
+    public void testDecodeIdArrayReturnsInvalidRequest() {
+        try {
+            codec.decodeRequest("{\"jsonrpc\":\"2.0\",\"id\":[1],\"method\":\"ping\"}");
+        } catch (JsonRpcException e) {
+            assertEquals(JsonRpcError.INVALID_REQUEST, e.getError().getCode());
+        }
+    }
+
     // --- encodeResponse ---
 
     @Test

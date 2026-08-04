@@ -7,11 +7,12 @@ import io.micromcp.core.McpRegistry;
 import io.micromcp.core.ProtocolEra;
 import io.micromcp.adapter.ProtocolAdapter;
 import io.micromcp.security.SecurityFilterChain;
+import io.micromcp.protocol.JsonRpcBatchEntry;
 import io.micromcp.protocol.JsonRpcCodec;
+import io.micromcp.protocol.JsonRpcError;
 import io.micromcp.protocol.JsonRpcException;
 import io.micromcp.protocol.JsonRpcRequest;
 import io.micromcp.protocol.JsonRpcResponse;
-import io.micromcp.protocol.JsonRpcError;
 import io.micromcp.protocol.ProtocolHandler;
 import io.micromcp.transport.McpTransport;
 import io.micromcp.transport.MessageContext;
@@ -125,9 +126,9 @@ public class McpServer implements Lifecycle {
     // -------------------------------------------------------------------------
 
     private String handleMessage(MessageContext context) {
-        List<JsonRpcRequest> requests;
+        List<JsonRpcBatchEntry> entries;
         try {
-            requests = codec.decodeRequests(context.getRawMessage());
+            entries = codec.decodeBatch(context.getRawMessage());
         } catch (JsonRpcException e) {
             // Parse / invalid request error — id is unknown, use null
             JsonRpcResponse errorResponse = new JsonRpcResponse();
@@ -136,31 +137,34 @@ public class McpServer implements Lifecycle {
             return codec.encodeResponse(errorResponse);
         }
 
-        List<JsonRpcResponse> responses;
-        if (securityFilterChain != null) {
-            responses = new ArrayList<JsonRpcResponse>();
-            for (JsonRpcRequest request : requests) {
-                JsonRpcResponse response = securityFilterChain.process(context, request);
-                if (response != null) {
-                    responses.add(response);
-                }
+        List<JsonRpcResponse> responses = new ArrayList<JsonRpcResponse>();
+        for (JsonRpcBatchEntry entry : entries) {
+            if (!entry.isValid()) {
+                JsonRpcResponse errorResponse = new JsonRpcResponse();
+                errorResponse.setId(entry.getId());
+                errorResponse.setError(entry.getError());
+                responses.add(errorResponse);
+                continue;
             }
-        } else {
-            String sessionId = sessionId(context);
-            responses = new ArrayList<JsonRpcResponse>();
-            for (JsonRpcRequest request : requests) {
+
+            JsonRpcRequest request = entry.getRequest();
+            JsonRpcResponse response;
+            if (securityFilterChain != null) {
+                response = securityFilterChain.process(context, request);
+            } else {
+                String sessionId = sessionId(context);
                 ProtocolEra era = eraDetector.detect(context, request);
-                JsonRpcResponse response = protocolHandler.handleRequest(sessionId, era, request);
-                if (response != null) {
-                    responses.add(response);
-                }
+                response = protocolHandler.handleRequest(sessionId, era, request);
+            }
+            if (response != null) {
+                responses.add(response);
             }
         }
 
         if (responses.isEmpty()) {
             return null;
         }
-        if (requests.size() == 1) {
+        if (entries.size() == 1) {
             return codec.encodeResponse(responses.get(0));
         }
         return codec.encodeResponses(responses);

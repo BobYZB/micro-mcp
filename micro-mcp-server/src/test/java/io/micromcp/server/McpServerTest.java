@@ -395,6 +395,27 @@ public class McpServerTest {
     }
 
     @Test
+    public void testMixedBatchReturnsPerElementErrors() throws Exception {
+        RecordingStubTransport recordingTransport = new RecordingStubTransport();
+        server = McpServer.builder()
+                .transport(recordingTransport)
+                .build();
+        server.start();
+
+        String json = "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"},"
+                + "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":123},"
+                + "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}]";
+        String response = recordingTransport.simulateIncomingMessage(new MessageContext(
+                "session-1", json, null, System.currentTimeMillis()));
+
+        assertNotNull(response);
+        assertTrue(response.startsWith("["));
+        assertTrue("Expected success for id:1, got: " + response, response.contains("\"id\":1"));
+        assertTrue("Expected error for id:2, got: " + response, response.contains("\"id\":2") && response.contains("-32600"));
+        assertTrue("Expected success for id:3, got: " + response, response.contains("\"id\":3"));
+    }
+
+    @Test
     public void testNotificationOnlyMessageReturnsNoResponse() throws Exception {
         RecordingStubTransport recordingTransport = new RecordingStubTransport();
         server = McpServer.builder()
