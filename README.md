@@ -355,7 +355,7 @@ McpServer server = McpServer.builder()
 ### 独立进程模式 (`micro-mcp-server`)
 - 主类：`io.micromcp.server.StandaloneMcpServer`
 - 用法（通过 Gradle Application Plugin 生成的启动脚本）：`micro-mcp-server <config.(properties|json|yaml|yml)>`
-- 直接 `java -jar micro-mcp-server-*.jar` 目前不可用，因为 JAR 尚未配置 `Main-Class` / fat-JAR 打包。对应路线图 **P0-4 Partial**。
+- 也可直接运行 fat JAR：`java -jar micro-mcp-server-*-all.jar <config.(properties|json|yaml|yml)>`。
 - 加载配置文件并构建服务器，注册 shutdown hook
 
 ### 嵌入式 SDK 模式 (`micro-mcp-sdk`)

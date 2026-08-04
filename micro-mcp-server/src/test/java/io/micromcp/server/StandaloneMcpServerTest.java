@@ -2,11 +2,15 @@ package io.micromcp.server;
 
 import org.junit.Test;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
 
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 
 public class StandaloneMcpServerTest {
@@ -77,6 +81,42 @@ public class StandaloneMcpServerTest {
         properties.setProperty("transport.type", "grpc");
 
         StandaloneMcpServer.buildFromProperties(properties);
+    }
+
+    @Test
+    public void testMainExitsOnStdioEof() throws Exception {
+        Path config = Files.createTempFile("micro-mcp-stdio", ".properties");
+        Properties properties = new Properties();
+        properties.setProperty("transport.type", "stdio");
+        properties.setProperty("rest.baseUrl", "http://localhost:8080");
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        properties.store(bytes, null);
+        Files.write(config, bytes.toByteArray());
+
+        InputStream originalIn = System.in;
+        Thread mainThread = null;
+        try {
+            System.setIn(new ByteArrayInputStream(new byte[0]));
+            final String[] args = {config.toString()};
+            mainThread = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        StandaloneMcpServer.main(args);
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                }
+            }, "standalone-main-test");
+            mainThread.start();
+            mainThread.join(5000);
+            assertFalse("Standalone main should exit after stdio EOF", mainThread.isAlive());
+        } finally {
+            System.setIn(originalIn);
+            if (mainThread != null && mainThread.isAlive()) {
+                mainThread.interrupt();
+            }
+        }
     }
 
     private Properties baseProperties() {

@@ -12,7 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.Properties;
-import java.util.concurrent.CountDownLatch;
 
 /**
  * Standalone entry point for running micro-mcp from a properties, JSON, or YAML file.
@@ -37,7 +36,11 @@ public final class StandaloneMcpServer {
         }, "micro-mcp-shutdown"));
 
         server.start();
-        new CountDownLatch(1).await();
+        // Keep the process alive while the transport is running. For stdio,
+        // the transport sets itself to not-running on EOF so the process exits.
+        while (server.isRunning()) {
+            Thread.sleep(100);
+        }
     }
 
     public static McpServer buildFromFile(String path) throws IOException {

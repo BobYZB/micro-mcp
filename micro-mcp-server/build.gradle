@@ -15,3 +15,22 @@ dependencies {
     implementation project(':micro-mcp-security')
     testImplementation 'org.java-websocket:Java-WebSocket:1.5.4'
 }
+
+// Fat JAR with all dependencies so the standalone server can be launched via
+// `java -jar micro-mcp-server-*-all.jar <config>`.
+tasks.register('fatJar', Jar) {
+    group = 'build'
+    description = 'Creates a fat JAR including all runtime dependencies'
+    archiveClassifier = 'all'
+    from sourceSets.main.output
+    from {
+        configurations.runtimeClasspath.findAll { it.name.endsWith('.jar') }.collect { zipTree(it) }
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest {
+        attributes 'Main-Class': 'io.micromcp.server.StandaloneMcpServer'
+    }
+    with jar
+}
+
+assemble.dependsOn fatJar

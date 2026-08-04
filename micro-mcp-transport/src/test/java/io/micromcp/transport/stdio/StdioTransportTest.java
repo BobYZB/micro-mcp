@@ -53,6 +53,20 @@ public class StdioTransportTest {
         assertFalse(transport.isRunning());
     }
 
+    @Test
+    public void testEofStopsTransport() throws Exception {
+        StdioTransport transport = new StdioTransport(
+                new ByteArrayInputStream(new byte[0]), new ByteArrayOutputStream());
+        transport.start();
+
+        long deadline = System.currentTimeMillis() + 2000;
+        while (transport.isRunning() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50);
+        }
+
+        assertFalse("Transport should stop after stdin EOF", transport.isRunning());
+    }
+
     private boolean awaitOutput(ByteArrayOutputStream output, String expected) throws Exception {
         long deadline = System.currentTimeMillis() + 2000;
         while (System.currentTimeMillis() < deadline) {
