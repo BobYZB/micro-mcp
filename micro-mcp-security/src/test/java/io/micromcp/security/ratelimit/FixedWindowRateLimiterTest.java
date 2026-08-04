@@ -72,6 +72,24 @@ public class FixedWindowRateLimiterTest {
         assertTrue(limiter.tryAcquire("b"));
     }
 
+    @Test
+    public void testExpiredWindowsAreCleanedUp() {
+        MutableClock clock = new MutableClock(Instant.now());
+        RateLimitConfig config = new RateLimitConfig();
+        config.setEnabled(true);
+        config.setMaxRequests(1);
+        config.setWindowMs(1000);
+        FixedWindowRateLimiter limiter = new FixedWindowRateLimiter(config, clock);
+
+        assertTrue(limiter.tryAcquire("a"));
+        assertEquals(1, limiter.windowCount());
+
+        clock.advance(1000);
+        assertTrue(limiter.tryAcquire("b"));
+        assertEquals("Expired window for 'a' should have been removed", 1, limiter.windowCount());
+        assertTrue("Fresh window for 'a' should allow request", limiter.tryAcquire("a"));
+    }
+
     private FixedWindowRateLimiter createLimiter(int maxRequests, long windowMs) {
         RateLimitConfig config = new RateLimitConfig();
         config.setEnabled(true);

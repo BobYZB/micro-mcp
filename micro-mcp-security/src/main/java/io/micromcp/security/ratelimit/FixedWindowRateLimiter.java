@@ -4,11 +4,12 @@ import io.micromcp.security.RateLimitConfig;
 import io.micromcp.security.RateLimiter;
 
 import java.time.Clock;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Fixed-window rate limiter.
+ * Fixed-window rate limiter with lazy cleanup of expired windows.
  */
 public class FixedWindowRateLimiter implements RateLimiter {
 
@@ -37,6 +38,7 @@ public class FixedWindowRateLimiter implements RateLimiter {
             Window existing = windows.putIfAbsent(key, created);
             window = existing != null ? existing : created;
         }
+        boolean acquired;
         synchronized (window) {
             if (now - window.start >= config.getWindowMs()) {
                 window.start = now;
@@ -45,10 +47,13 @@ public class FixedWindowRateLimiter implements RateLimiter {
             int current = window.count.get();
             if (current < config.getMaxRequests()) {
                 window.count.incrementAndGet();
-                return true;
+                acquired = true;
+            } else {
+                acquired = false;
             }
-            return false;
         }
+        cleanupExpiredWindows(now);
+        return acquired;
     }
 
     @Override
@@ -71,6 +76,25 @@ public class FixedWindowRateLimiter implements RateLimiter {
             key = "";
         }
         windows.remove(key);
+    }
+
+    /**
+     * Removes windows that have already expired so the map does not grow
+     * unbounded. Called lazily after each acquisition.
+     */
+    private void cleanupExpiredWindows(long now) {
+        for (Map.Entry<String, Window> entry : windows.entrySet()) {
+            if (now - entry.getValue().start >= config.getWindowMs()) {
+                windows.remove(entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
+    /**
+     * Returns the current number of tracked windows. Package-private for tests.
+     */
+    int windowCount() {
+        return windows.size();
     }
 
     private static final class Window {

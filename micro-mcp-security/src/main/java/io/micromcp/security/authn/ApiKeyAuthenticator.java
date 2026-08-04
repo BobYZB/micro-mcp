@@ -13,6 +13,9 @@ import java.util.Map;
  */
 public class ApiKeyAuthenticator implements Authenticator {
 
+    private static final String AUTHORIZATION_HEADER = "Authorization";
+    private static final String X_API_KEY_HEADER = "X-API-Key";
+
     private final ApiKeyStore apiKeyStore;
 
     public ApiKeyAuthenticator(ApiKeyStore apiKeyStore) {
@@ -41,13 +44,22 @@ public class ApiKeyAuthenticator implements Authenticator {
     }
 
     private String extractApiKey(Map<String, String> headers) {
-        String authorization = headers.get("Authorization");
+        String authorization = getHeaderIgnoreCase(headers, AUTHORIZATION_HEADER);
         if (authorization != null && authorization.startsWith("Bearer ")) {
             return authorization.substring(7).trim();
         }
-        String xApiKey = headers.get("X-API-Key");
+        String xApiKey = getHeaderIgnoreCase(headers, X_API_KEY_HEADER);
         if (xApiKey != null) {
             return xApiKey.trim();
+        }
+        return null;
+    }
+
+    private String getHeaderIgnoreCase(Map<String, String> headers, String name) {
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(name)) {
+                return entry.getValue();
+            }
         }
         return null;
     }

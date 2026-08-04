@@ -5,6 +5,7 @@ import io.micromcp.core.annotation.McpTool;
 import io.micromcp.core.annotation.McpToolSource;
 import io.micromcp.server.McpServer;
 import io.micromcp.transport.McpTransport;
+import io.micromcp.transport.MessageContext;
 import io.micromcp.transport.MessageHandler;
 import io.micromcp.transport.TransportConfig;
 import org.junit.Test;
@@ -124,11 +125,69 @@ public class MicroMcpTest {
                 .build();
     }
 
+    @Test
+    public void testApiKeySecurityIsWired() throws Exception {
+        StubTransport transport = new StubTransport();
+
+        McpServer server = MicroMcp.builder()
+                .transport(transport)
+                .apiKey("secret", "alice")
+                .build();
+        server.start();
+
+        try {
+            String response = transport.simulateIncomingMessage(new MessageContext(
+                    "default", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}",
+                    null, System.currentTimeMillis()));
+
+            assertNotNull(response);
+            assertTrue("Expected authentication error, got: " + response,
+                    response.contains("-32001"));
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    public void testRateLimitSecurityIsWired() throws Exception {
+        StubTransport transport = new StubTransport();
+
+        McpServer server = MicroMcp.builder()
+                .transport(transport)
+                .rateLimit(1, 60000, "BY_SESSION")
+                .build();
+        server.start();
+
+        try {
+            transport.simulateIncomingMessage(new MessageContext(
+                    "default", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}",
+                    null, System.currentTimeMillis()));
+            String response = transport.simulateIncomingMessage(new MessageContext(
+                    "default", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+                    null, System.currentTimeMillis()));
+
+            assertNotNull(response);
+            assertTrue("Expected rate-limit error, got: " + response,
+                    response.contains("-32003"));
+        } finally {
+            server.stop();
+        }
+    }
+
     private static final class StubTransport implements McpTransport {
         private boolean running;
+        private MessageHandler messageHandler;
 
         @Override
         public void setMessageHandler(MessageHandler handler) {
+            this.messageHandler = handler;
+        }
+
+        String simulateIncomingMessage(MessageContext context) {
+            if (messageHandler == null) {
+                return null;
+            }
+            return messageHandler.onMessage(context);
         }
 
         @Override

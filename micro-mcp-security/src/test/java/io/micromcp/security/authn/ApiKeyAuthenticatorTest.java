@@ -44,6 +44,32 @@ public class ApiKeyAuthenticatorTest {
     }
 
     @Test
+    public void testLowercaseAuthorizationHeaderAuthenticates() throws Exception {
+        InMemoryApiKeyStore store = new InMemoryApiKeyStore();
+        store.put("secret", new ApiKeyRecord("alice", Arrays.asList("user")));
+
+        ApiKeyAuthenticator auth = new ApiKeyAuthenticator(store);
+        MessageContext ctx = contextWithHeader("authorization", "Bearer secret");
+
+        SecurityContext result = auth.authenticate(ctx);
+
+        assertEquals("alice", result.getPrincipal());
+    }
+
+    @Test
+    public void testMixedCaseXApiKeyHeaderAuthenticates() throws Exception {
+        InMemoryApiKeyStore store = new InMemoryApiKeyStore();
+        store.put("key-1", new ApiKeyRecord("bob", null));
+
+        ApiKeyAuthenticator auth = new ApiKeyAuthenticator(store);
+        MessageContext ctx = contextWithHeader("X-Api-Key", "key-1");
+
+        SecurityContext result = auth.authenticate(ctx);
+
+        assertEquals("bob", result.getPrincipal());
+    }
+
+    @Test
     public void testMissingKeyFails() throws Exception {
         InMemoryApiKeyStore store = new InMemoryApiKeyStore();
         ApiKeyAuthenticator auth = new ApiKeyAuthenticator(store);

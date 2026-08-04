@@ -13,7 +13,9 @@ import io.micromcp.transport.stdio.StdioTransport;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Embedded Java facade for creating and starting micro-mcp servers.
@@ -198,6 +200,87 @@ public final class MicroMcp {
             return this;
         }
 
+        /**
+         * Register an API key for method-level authentication. The key itself
+         * is used as the principal name.
+         */
+        public Builder apiKey(String apiKey) {
+            return apiKey(apiKey, apiKey);
+        }
+
+        /**
+         * Register an API key and map it to a principal for method-level
+         * authentication and authorization.
+         */
+        public Builder apiKey(String apiKey, String principal) {
+            if (apiKey == null || apiKey.isEmpty()) {
+                throw new IllegalArgumentException("apiKey cannot be null or empty");
+            }
+            if (principal == null || principal.isEmpty()) {
+                throw new IllegalArgumentException("principal cannot be null or empty");
+            }
+            this.securityConfig.setEnabled(true);
+            this.securityConfig.getApiKeys().put(apiKey, principal);
+            return this;
+        }
+
+        /**
+         * Assign roles to a principal for method-level authorization.
+         */
+        public Builder userRole(String principal, List<String> roles) {
+            if (principal == null || principal.isEmpty()) {
+                throw new IllegalArgumentException("principal cannot be null or empty");
+            }
+            this.securityConfig.setEnabled(true);
+            this.securityConfig.getUserRoles().put(principal,
+                    roles != null ? new ArrayList<String>(roles) : new ArrayList<String>());
+            return this;
+        }
+
+        /**
+         * Grant permissions to a role for method-level authorization.
+         */
+        public Builder rolePermission(String role, List<String> permissions) {
+            if (role == null || role.isEmpty()) {
+                throw new IllegalArgumentException("role cannot be null or empty");
+            }
+            this.securityConfig.setEnabled(true);
+            this.securityConfig.getRolePermissions().put(role,
+                    permissions != null ? new ArrayList<String>(permissions) : new ArrayList<String>());
+            return this;
+        }
+
+        /**
+         * Add a direct access-control entry for a principal.
+         */
+        public Builder acl(String principal, List<String> permissions) {
+            if (principal == null || principal.isEmpty()) {
+                throw new IllegalArgumentException("principal cannot be null or empty");
+            }
+            this.securityConfig.setEnabled(true);
+            this.securityConfig.getAcl().put(principal,
+                    permissions != null ? new ArrayList<String>(permissions) : new ArrayList<String>());
+            return this;
+        }
+
+        /**
+         * Enable and configure method-level rate limiting.
+         */
+        public Builder rateLimit(int maxRequests, long windowMs, String keyStrategy) {
+            if (maxRequests <= 0) {
+                throw new IllegalArgumentException("maxRequests must be greater than 0");
+            }
+            if (windowMs <= 0) {
+                throw new IllegalArgumentException("windowMs must be greater than 0");
+            }
+            this.securityConfig.setEnabled(true);
+            this.securityConfig.setRateLimitEnabled(true);
+            this.securityConfig.setRateLimitMaxRequests(maxRequests);
+            this.securityConfig.setRateLimitWindowMs(windowMs);
+            this.securityConfig.setRateLimitKeyStrategy(keyStrategy);
+            return this;
+        }
+
         public Builder restBaseUrl(String baseUrl) {
             this.restConfig.setBaseUrl(baseUrl);
             this.restConfigured = true;
@@ -240,6 +323,7 @@ public final class MicroMcp {
             if (restConfigured || !scanPackages.isEmpty() || !openApiSpecs.isEmpty()) {
                 builder.restAdapter(restConfig);
             }
+            builder.securityConfig(securityConfig);
             for (String scanPackage : scanPackages) {
                 builder.scanPackage(scanPackage);
             }
