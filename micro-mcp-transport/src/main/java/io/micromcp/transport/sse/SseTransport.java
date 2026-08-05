@@ -18,7 +18,9 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.net.InetSocketAddress;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -96,6 +98,7 @@ public class SseTransport implements McpTransport {
                 httpServer.stop(0);
                 httpServer = null;
             }
+            notifySessionClosed(new ArrayList<String>(sessions.keySet()));
             sessions.clear();
             log.info("SseTransport stopped");
         }
@@ -134,6 +137,19 @@ public class SseTransport implements McpTransport {
     public void broadcast(String message) {
         for (Map.Entry<String, PrintWriter> entry : sessions.entrySet()) {
             writeSseEvent(entry.getValue(), "message", message);
+        }
+    }
+
+    private void notifySessionClosed(List<String> sessionIds) {
+        if (messageHandler == null) {
+            return;
+        }
+        for (String sessionId : sessionIds) {
+            try {
+                messageHandler.onSessionClosed(sessionId);
+            } catch (Exception e) {
+                log.warn("Error notifying session close for {}", sessionId, e);
+            }
         }
     }
 
@@ -185,8 +201,9 @@ public class SseTransport implements McpTransport {
                 // Send endpoint event so the client knows where to POST
                 writeSseEvent(writer, "endpoint", buildPostUrl(sessionId));
 
-                // Keep the connection alive until the client disconnects
-                while (!exchange.getResponseBody().equals(null)) {
+                // Keep the connection alive until the client disconnects or the
+                // transport is stopped.
+                while (running.get()) {
                     Thread.sleep(500);
                     // Check if writer is still usable by writing a comment (keep-alive)
                     synchronized (writer) {
@@ -204,6 +221,14 @@ public class SseTransport implements McpTransport {
             } finally {
                 sessions.remove(sessionId);
                 log.debug("SSE session closed: {}", sessionId);
+                MessageHandler handler = messageHandler;
+                if (handler != null) {
+                    try {
+                        handler.onSessionClosed(sessionId);
+                    } catch (Exception e) {
+                        log.warn("Error notifying session close for {}", sessionId, e);
+                    }
+                }
                 try {
                     exchange.close();
                 } catch (Exception ignored) {

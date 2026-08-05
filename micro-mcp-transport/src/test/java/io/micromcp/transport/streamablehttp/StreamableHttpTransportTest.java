@@ -379,6 +379,58 @@ public class StreamableHttpTransportTest {
     }
 
     @Test
+    public void getDisconnect_notifiesSessionClosedAndRemovesSession() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        final java.util.List<String> closed = new java.util.ArrayList<String>();
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                return null;
+            }
+
+            @Override
+            public void onSessionClosed(String sessionId) {
+                closed.add(sessionId);
+            }
+        });
+        transport.start();
+
+        HttpURLConnection get = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        get.setRequestMethod("GET");
+        get.setConnectTimeout(2000);
+        get.setReadTimeout(1000);
+        assertEquals(200, get.getResponseCode());
+        String sessionId = get.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID);
+        assertNotNull(sessionId);
+
+        // Disconnect the SSE stream.
+        get.disconnect();
+
+        // Wait for the keep-alive loop to detect the disconnect and clean up.
+        long deadline = System.currentTimeMillis() + 3000;
+        while (closed.isEmpty() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(100);
+        }
+        assertEquals("onSessionClosed should be invoked after GET disconnect",
+                1, closed.size());
+        assertEquals(sessionId, closed.get(0));
+
+        // After disconnect the session is gone, so a legacy POST reusing it fails.
+        HttpURLConnection post = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        post.setRequestMethod("POST");
+        post.setDoOutput(true);
+        post.setRequestProperty("Content-Type", "application/json");
+        post.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2025-11-25");
+        post.setRequestProperty(StreamableHttpTransport.MCP_SESSION_ID, sessionId);
+        OutputStream output = post.getOutputStream();
+        output.write("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}".getBytes(StandardCharsets.UTF_8));
+        output.close();
+
+        assertEquals(404, post.getResponseCode());
+    }
+
+    @Test
     public void getWithUnknownSessionId_returns404() throws Exception {
         int port = findFreePort();
         transport = new StreamableHttpTransport(config(port));

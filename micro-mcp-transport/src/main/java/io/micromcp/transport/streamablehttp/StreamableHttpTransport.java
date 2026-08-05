@@ -265,8 +265,16 @@ public class StreamableHttpTransport implements McpTransport {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
-            if (session != null) {
-                session.writer = null;
+            Session removed = activeSessions.remove(sessionId);
+            if (removed != null && removed.writer != null) {
+                removed.writer = null;
+            }
+            if (removed != null && messageHandler != null) {
+                try {
+                    messageHandler.onSessionClosed(sessionId);
+                } catch (Exception e) {
+                    log.warn("Error notifying session close for {}", sessionId, e);
+                }
             }
             exchange.close();
         }

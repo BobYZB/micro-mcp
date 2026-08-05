@@ -14,6 +14,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.ServerSocket;
 import java.net.URL;
+import java.net.URL;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -135,6 +136,69 @@ public class SseTransportTest {
                 eventText.contains("endpoint"));
 
         conn.disconnect();
+    }
+
+    @Test
+    public void testSseDisconnectNotifiesSessionClosed() throws Exception {
+        final CountDownLatch closedLatch = new CountDownLatch(1);
+        final AtomicReference<String> closedSessionId = new AtomicReference<String>();
+
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                return null;
+            }
+
+            @Override
+            public void onSessionClosed(String sessionId) {
+                closedSessionId.set(sessionId);
+                closedLatch.countDown();
+            }
+        });
+        transport.start();
+
+        HttpURLConnection conn = openConnection("GET", "/mcp/sse");
+        conn.setConnectTimeout(2000);
+        conn.connect();
+
+        // Read the endpoint event to obtain the assigned session id.
+        BufferedReader reader = new BufferedReader(
+                new InputStreamReader(conn.getInputStream()));
+        String postUrl = null;
+        String line;
+        int lineCount = 0;
+        while ((line = reader.readLine()) != null && lineCount < 10) {
+            lineCount++;
+            if (line.startsWith("data:")) {
+                postUrl = line.substring(5).trim();
+            }
+            if (line.isEmpty()) {
+                break;
+            }
+        }
+        assertNotNull("Expected endpoint event with post URL", postUrl);
+        String expectedSessionId = extractQueryParam(new URL(postUrl).getQuery(), "sessionId");
+        assertNotNull("Expected sessionId in endpoint URL", expectedSessionId);
+
+        // Disconnect the client; the transport should eventually clean up the session.
+        conn.disconnect();
+
+        assertTrue("onSessionClosed was not invoked within timeout",
+                closedLatch.await(3, TimeUnit.SECONDS));
+        assertEquals(expectedSessionId, closedSessionId.get());
+    }
+
+    private String extractQueryParam(String query, String key) {
+        if (query == null || query.isEmpty()) {
+            return null;
+        }
+        for (String param : query.split("&")) {
+            String[] kv = param.split("=", 2);
+            if (kv.length == 2 && key.equals(kv[0])) {
+                return kv[1];
+            }
+        }
+        return null;
     }
 
     // --- POST /mcp/messages endpoint ---
