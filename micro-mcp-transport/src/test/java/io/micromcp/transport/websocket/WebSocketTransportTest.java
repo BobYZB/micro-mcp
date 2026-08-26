@@ -18,6 +18,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -185,6 +186,43 @@ public class WebSocketTransportTest {
 
         client1.close();
         client2.close();
+    }
+
+    @Test
+    public void testClientCloseNotifiesSessionClosed() throws Exception {
+        final AtomicReference<String> sessionId = new AtomicReference<String>();
+        final AtomicReference<String> closedSessionId = new AtomicReference<String>();
+        final CountDownLatch handlerLatch = new CountDownLatch(1);
+        final CountDownLatch closedLatch = new CountDownLatch(1);
+
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                sessionId.set(context.getSessionId());
+                handlerLatch.countDown();
+                return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}";
+            }
+
+            @Override
+            public void onSessionClosed(String sessionId) {
+                closedSessionId.set(sessionId);
+                closedLatch.countDown();
+            }
+        });
+        transport.start();
+
+        TestClient client = new TestClient(serverUri("/mcp"));
+        assertTrue("Client should connect", client.connectBlocking(3, TimeUnit.SECONDS));
+
+        client.send("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}");
+        assertTrue(handlerLatch.await(3, TimeUnit.SECONDS));
+        assertNotNull(sessionId.get());
+
+        client.close();
+
+        assertTrue("onSessionClosed was not invoked within timeout",
+                closedLatch.await(3, TimeUnit.SECONDS));
+        assertEquals(sessionId.get(), closedSessionId.get());
     }
 
     @Test

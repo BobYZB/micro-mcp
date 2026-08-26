@@ -134,6 +134,9 @@ public class WebSocketTransport implements McpTransport {
                 }
                 server = null;
             }
+            for (String sessionId : new ArrayList<String>(sessions.keySet())) {
+                notifySessionClosed(sessionId);
+            }
             sessions.clear();
             shutdownDispatcher();
             log.info("WebSocketTransport stopped");
@@ -198,6 +201,19 @@ public class WebSocketTransport implements McpTransport {
         SessionInfo info = getSessionInfo(conn);
         if (info != null && info.sessionId != null) {
             sessions.remove(info.sessionId);
+            notifySessionClosed(info.sessionId);
+        }
+    }
+
+    private void notifySessionClosed(String sessionId) {
+        MessageHandler handler = messageHandler;
+        if (handler == null) {
+            return;
+        }
+        try {
+            handler.onSessionClosed(sessionId);
+        } catch (Exception e) {
+            log.warn("Error notifying session close for {}", sessionId, e);
         }
     }
 

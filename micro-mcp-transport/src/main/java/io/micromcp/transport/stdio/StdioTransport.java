@@ -111,6 +111,14 @@ public class StdioTransport implements McpTransport {
             }
         } finally {
             running.set(false);
+            MessageHandler handler = messageHandler;
+            if (handler != null) {
+                try {
+                    handler.onSessionClosed(SESSION_ID);
+                } catch (Exception e) {
+                    // ignore errors during shutdown notification
+                }
+            }
         }
     }
 }
