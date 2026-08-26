@@ -12,8 +12,13 @@ import java.io.Reader;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -124,12 +129,41 @@ public final class McpConfigLoader {
         if (!(raw instanceof Map)) {
             throw new IOException("YAML config root must be a mapping");
         }
-        McpServerConfig config = GSON.fromJson(GSON.toJsonTree(raw), McpServerConfig.class);
+        Object normalized = normalizeYamlDates(raw);
+        McpServerConfig config = GSON.fromJson(GSON.toJsonTree(normalized), McpServerConfig.class);
         if (config == null) {
             config = new McpServerConfig();
         }
         applySystemProperties(config);
         return config;
+    }
+
+    /**
+     * Recursively converts {@link Date} objects produced by SnakeYAML back to
+     * their ISO-8601 local-date string representation, so that Gson serializes
+     * them verbatim instead of using its default date format.
+     */
+    @SuppressWarnings("unchecked")
+    private static Object normalizeYamlDates(Object raw) {
+        if (raw instanceof Date) {
+            return DateTimeFormatter.ISO_LOCAL_DATE.format(
+                    ((Date) raw).toInstant().atZone(ZoneId.systemDefault()));
+        }
+        if (raw instanceof Map) {
+            Map<Object, Object> normalized = new LinkedHashMap<Object, Object>();
+            for (Map.Entry<Object, Object> entry : ((Map<Object, Object>) raw).entrySet()) {
+                normalized.put(entry.getKey(), normalizeYamlDates(entry.getValue()));
+            }
+            return normalized;
+        }
+        if (raw instanceof List) {
+            List<Object> normalized = new ArrayList<Object>(((List<Object>) raw).size());
+            for (Object element : (List<Object>) raw) {
+                normalized.add(normalizeYamlDates(element));
+            }
+            return normalized;
+        }
+        return raw;
     }
 
     public static void applySystemProperties(McpServerConfig config) {

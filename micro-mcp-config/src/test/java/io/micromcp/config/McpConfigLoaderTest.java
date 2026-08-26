@@ -258,6 +258,28 @@ public class McpConfigLoaderTest {
     }
 
     @Test
+    public void testYamlProtocolVersionIsNotCorrupted() throws Exception {
+        String yaml = "server:\n"
+                + "  protocolVersion: 2026-07-28\n";
+
+        McpServerConfig config = McpConfigLoader.fromYaml(
+                new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)));
+
+        assertEquals("2026-07-28", config.getServer().getProtocolVersion());
+    }
+
+    @Test
+    public void testYamlLegacyProtocolVersionIsNotCorrupted() throws Exception {
+        String yaml = "server:\n"
+                + "  protocolVersion: 2025-11-25\n";
+
+        McpServerConfig config = McpConfigLoader.fromYaml(
+                new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)));
+
+        assertEquals("2025-11-25", config.getServer().getProtocolVersion());
+    }
+
+    @Test
     public void testYamlUnknownKeysIgnored() throws Exception {
         String yaml = "server:\n"
                 + "  name: known\n"
