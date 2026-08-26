@@ -5,6 +5,20 @@
 > 审查范围：近期 workspace diff（legacy/modern 兼容层、Streamable HTTP 双模式、SSE/Streamable HTTP session 关闭回调等）  
 > 构建状态：`gradle build` 通过，相关模块测试通过。
 
+## 修复状态
+
+| # | 问题 | 状态 | 修复提交 |
+|---|------|------|----------|
+| 1 | YAML `protocolVersion` 被解析成日期 | ✅ 已修复 | `d3d7692` |
+| 2 | 系统属性覆盖不支持 `long` | ✅ 已修复 | `1125788` |
+| 3 | Streamable HTTP legacy POST 无限创建 session | ✅ 已修复 | `942e8ef` |
+| 4 | `ModernProtocolHandler` 允许 legacy advertised version | ✅ 已修复 | `9304302` |
+| 5 | `ProtocolVersion.parse` 不校验真实日历日期 | ✅ 已修复 | `bc6b89a` |
+| 6 | SSE `POST /messages` 到未知 session 只返回 202 | ✅ 已修复 | `3730560` |
+| 7 | Stdio / WebSocket transport 未回调 `onSessionClosed` | ✅ 已修复 | `fd92b46` |
+
+---
+
 ## 结论速览
 
 功能方向正确，新增测试覆盖较全，但仍有 4 个中等及以上问题需要修复。建议按下方优先级依次处理。
