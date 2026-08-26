@@ -268,13 +268,20 @@ public class SseTransport implements McpTransport {
                 rawMessage = sb.toString();
             }
 
+            // Reject messages for unknown or missing sessions synchronously.
+            if (sessionId == null || !sessions.containsKey(sessionId)) {
+                exchange.sendResponseHeaders(404, -1);
+                exchange.close();
+                return;
+            }
+
             // Acknowledge receipt immediately
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(202, -1);
             exchange.close();
 
             // Dispatch to handler asynchronously (response goes back via SSE)
-            if (messageHandler != null && sessionId != null) {
+            if (messageHandler != null) {
                 Map<String, String> headers = new HashMap<String, String>();
                 exchange.getRequestHeaders().forEach((key, values) -> {
                     if (!values.isEmpty()) {

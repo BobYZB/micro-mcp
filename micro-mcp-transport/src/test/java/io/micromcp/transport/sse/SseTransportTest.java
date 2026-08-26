@@ -207,8 +207,28 @@ public class SseTransportTest {
     public void testPostMessagesEndpointReturns202WithoutMessageHandler() throws Exception {
         transport.start();
 
-        // POST without setting a message handler — server should still accept
-        HttpURLConnection conn = openConnection("POST", "/mcp/messages");
+        // Establish an SSE session to obtain a valid session id / post URL.
+        HttpURLConnection sseConn = openConnection("GET", "/mcp/sse");
+        sseConn.setConnectTimeout(2000);
+        sseConn.connect();
+
+        BufferedReader sseReader = new BufferedReader(
+                new InputStreamReader(sseConn.getInputStream()));
+        String postUrl = null;
+        String line;
+        int lineCount = 0;
+        while ((line = sseReader.readLine()) != null && lineCount < 10) {
+            lineCount++;
+            if (line.startsWith("data:")) {
+                postUrl = line.substring(5).trim();
+            }
+            if (line.isEmpty()) break;
+        }
+        assertNotNull("Expected endpoint event with post URL", postUrl);
+
+        // POST to the assigned messages endpoint — server should still accept
+        HttpURLConnection conn = (HttpURLConnection) new URL(postUrl).openConnection();
+        conn.setRequestMethod("POST");
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json");
         byte[] body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}".getBytes("UTF-8");
@@ -220,6 +240,7 @@ public class SseTransportTest {
         int code = conn.getResponseCode();
         assertTrue("Expected 2xx response, got: " + code, code >= 200 && code < 300);
         conn.disconnect();
+        sseConn.disconnect();
     }
 
     @Test
@@ -277,6 +298,26 @@ public class SseTransportTest {
 
         postConn.disconnect();
         sseConn.disconnect();
+    }
+
+    @Test
+    public void testPostMessagesToUnknownSessionReturns404() throws Exception {
+        transport.start();
+
+        String jsonBody = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}";
+        URL url = new URL("http://127.0.0.1:" + port + "/mcp/messages?sessionId=unknown-session");
+        HttpURLConnection postConn = (HttpURLConnection) url.openConnection();
+        postConn.setRequestMethod("POST");
+        postConn.setDoOutput(true);
+        postConn.setRequestProperty("Content-Type", "application/json");
+        byte[] bodyBytes = jsonBody.getBytes("UTF-8");
+        postConn.setRequestProperty("Content-Length", String.valueOf(bodyBytes.length));
+        try (OutputStream os = postConn.getOutputStream()) {
+            os.write(bodyBytes);
+        }
+
+        assertEquals(404, postConn.getResponseCode());
+        postConn.disconnect();
     }
 
     @Test
