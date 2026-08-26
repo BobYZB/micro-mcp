@@ -34,6 +34,21 @@ public class ModernProtocolHandlerTest {
                 ProtocolVersion.DEFAULT_MODERN.getValue());
     }
 
+    @Test(expected = IllegalArgumentException.class)
+    public void invalidAdvertisedProtocolVersionRejected() {
+        new ModernProtocolHandler(registry, "modern-server", "2.0.0", "2023-01-01");
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void unparseableAdvertisedProtocolVersionRejected() {
+        new ModernProtocolHandler(registry, "modern-server", "2.0.0", "not-a-version");
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void legacyAdvertisedProtocolVersionRejected() {
+        new ModernProtocolHandler(registry, "modern-server", "2.0.0", "2025-11-25");
+    }
+
     @Test
     public void modernDiscoverReturnsCapabilitiesAndServerInfo() {
         JsonRpcRequest request = buildRequest(1, "server/discover", null);

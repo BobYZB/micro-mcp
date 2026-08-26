@@ -1,6 +1,8 @@
 package io.micromcp.protocol;
 
 import io.micromcp.core.McpRegistry;
+import io.micromcp.core.ProtocolEra;
+import io.micromcp.core.ProtocolVersion;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -21,6 +23,11 @@ public class ModernProtocolHandler extends AbstractProtocolHandler {
     public ModernProtocolHandler(McpRegistry registry, String serverName,
                                  String serverVersion, String advertisedProtocolVersion) {
         super(registry, serverName, serverVersion);
+        ProtocolVersion parsed = ProtocolVersion.parse(advertisedProtocolVersion);
+        if (parsed == null || !parsed.isSupported() || parsed.getEra() != ProtocolEra.MODERN) {
+            throw new IllegalArgumentException(
+                    "Unsupported advertised protocol version: " + advertisedProtocolVersion);
+        }
         this.advertisedProtocolVersion = advertisedProtocolVersion;
         handlers.put("server/discover", new DiscoverHandler());
     }
