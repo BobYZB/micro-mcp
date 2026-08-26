@@ -1,5 +1,6 @@
 package io.micromcp.core;
 
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -73,7 +74,9 @@ public final class ProtocolVersion implements Comparable<ProtocolVersion> {
         int parsedYear = Integer.parseInt(matcher.group(1));
         int parsedMonth = Integer.parseInt(matcher.group(2));
         int parsedDay = Integer.parseInt(matcher.group(3));
-        if (parsedMonth < 1 || parsedMonth > 12 || parsedDay < 1 || parsedDay > 31) {
+        try {
+            LocalDate.of(parsedYear, parsedMonth, parsedDay);
+        } catch (Exception e) {
             return null;
         }
         return new ProtocolVersion(version, parsedYear, parsedMonth, parsedDay);

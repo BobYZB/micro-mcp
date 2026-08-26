@@ -27,6 +27,13 @@ public class ProtocolVersionTest {
     }
 
     @Test
+    public void parseInvalidCalendarDateReturnsNull() {
+        assertTrue(ProtocolVersion.parse("2026-02-31") == null);
+        assertTrue(ProtocolVersion.parse("2025-04-31") == null);
+        assertTrue(ProtocolVersion.parse("2024-02-30") == null);
+    }
+
+    @Test
     public void eraClassificationIsCorrect() {
         assertEquals(ProtocolEra.LEGACY, ProtocolVersion.parse("2024-11-05").getEra());
         assertEquals(ProtocolEra.LEGACY, ProtocolVersion.parse("2025-06-18").getEra());
