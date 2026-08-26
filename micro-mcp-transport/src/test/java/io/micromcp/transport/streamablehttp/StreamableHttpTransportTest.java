@@ -140,6 +140,57 @@ public class StreamableHttpTransportTest {
     }
 
     @Test
+    public void modernPostReturnsProtocolVersionHeader() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}";
+            }
+        });
+        transport.start();
+
+        HttpURLConnection connection = postConnection(port);
+        connection.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2026-07-28");
+        writeBody(connection);
+
+        assertEquals(200, connection.getResponseCode());
+        assertNull("Modern responses must not include Mcp-Session-Id",
+                connection.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID));
+        assertEquals("2026-07-28",
+                connection.getHeaderField(StreamableHttpTransport.MCP_PROTOCOL_VERSION));
+    }
+
+    @Test
+    public void legacyInitializeWithoutHeaderCreatesSession() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-11-25\"}}";
+            }
+        });
+        transport.start();
+
+        HttpURLConnection connection = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        connection.setRequestMethod("POST");
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/json");
+        OutputStream output = connection.getOutputStream();
+        output.write(("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
+                + "\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},"
+                + "\"clientInfo\":{\"name\":\"test\",\"version\":\"1.0.0\"}}}"
+        ).getBytes(StandardCharsets.UTF_8));
+        output.close();
+
+        assertEquals(200, connection.getResponseCode());
+        assertNotNull("Legacy initialize without header must still create a session",
+                connection.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID));
+    }
+
+    @Test
     public void postWithoutHeader_isModernAndDoesNotReturnSessionId() throws Exception {
         int port = findFreePort();
         transport = new StreamableHttpTransport(config(port));
@@ -185,6 +236,30 @@ public class StreamableHttpTransportTest {
     }
 
     @Test
+    public void legacyPostWithoutSessionHeader_nonInitialize_returns404() throws Exception {
+        int port = findFreePort();
+        transport = new StreamableHttpTransport(config(port));
+        transport.setMessageHandler(new MessageHandler() {
+            @Override
+            public String onMessage(MessageContext context) {
+                return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}";
+            }
+        });
+        transport.start();
+
+        HttpURLConnection connection = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        connection.setRequestMethod("POST");
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/json");
+        connection.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2025-11-25");
+        OutputStream output = connection.getOutputStream();
+        output.write("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}".getBytes(StandardCharsets.UTF_8));
+        output.close();
+
+        assertEquals(404, connection.getResponseCode());
+    }
+
+    @Test
     public void legacyPostWithoutSessionHeader_returnsSessionIdHeaderOn200() throws Exception {
         int port = findFreePort();
         transport = new StreamableHttpTransport(config(port));
@@ -196,9 +271,17 @@ public class StreamableHttpTransportTest {
         });
         transport.start();
 
-        HttpURLConnection connection = postConnection(port);
+        HttpURLConnection connection = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        connection.setRequestMethod("POST");
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/json");
         connection.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2025-11-25");
-        writeBody(connection);
+        OutputStream output = connection.getOutputStream();
+        output.write(("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
+                + "\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},"
+                + "\"clientInfo\":{\"name\":\"test\",\"version\":\"1.0.0\"}}"
+                + "}").getBytes(StandardCharsets.UTF_8));
+        output.close();
 
         assertEquals(200, connection.getResponseCode());
         assertNotNull(connection.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID));
@@ -211,22 +294,41 @@ public class StreamableHttpTransportTest {
         transport.setMessageHandler(new MessageHandler() {
             @Override
             public String onMessage(MessageContext context) {
+                if (context.getRawMessage().contains("\"method\":\"initialize\"")) {
+                    return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-11-25\"}}";
+                }
                 return null;
             }
         });
         transport.start();
+
+        // Obtain a session via initialize first.
+        HttpURLConnection init = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
+        init.setRequestMethod("POST");
+        init.setDoOutput(true);
+        init.setRequestProperty("Content-Type", "application/json");
+        init.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2025-11-25");
+        OutputStream initOutput = init.getOutputStream();
+        initOutput.write(("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
+                + "\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},"
+                + "\"clientInfo\":{\"name\":\"test\",\"version\":\"1.0.0\"}}"
+                + "}").getBytes(StandardCharsets.UTF_8));
+        initOutput.close();
+        assertEquals(200, init.getResponseCode());
+        String sessionId = init.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID);
+        assertNotNull(sessionId);
 
         HttpURLConnection connection = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/mcp").openConnection();
         connection.setRequestMethod("POST");
         connection.setDoOutput(true);
         connection.setRequestProperty("Content-Type", "application/json");
         connection.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2025-11-25");
+        connection.setRequestProperty(StreamableHttpTransport.MCP_SESSION_ID, sessionId);
         OutputStream output = connection.getOutputStream();
         output.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}".getBytes(StandardCharsets.UTF_8));
         output.close();
 
         assertEquals(202, connection.getResponseCode());
-        assertNotNull(connection.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID));
     }
 
     @Test
@@ -268,7 +370,7 @@ public class StreamableHttpTransportTest {
 
         HttpURLConnection first = postConnection(port);
         first.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2025-11-25");
-        writeBody(first);
+        writeInitializeBody(first);
         assertEquals(200, first.getResponseCode());
         String sessionId = first.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID);
         assertNotNull(sessionId);
@@ -300,7 +402,7 @@ public class StreamableHttpTransportTest {
 
         HttpURLConnection post = postConnection(port);
         post.setRequestProperty(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2025-11-25");
-        writeBody(post);
+        writeInitializeBody(post);
         assertEquals(200, post.getResponseCode());
         String sessionId = post.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID);
 
@@ -365,7 +467,7 @@ public class StreamableHttpTransportTest {
 
         HttpURLConnection post = postConnection(port);
         post.setRequestProperty("MCP-Protocol-Version", "2025-11-25");
-        writeBody(post);
+        writeInitializeBody(post);
         assertEquals(200, post.getResponseCode());
         String sessionId = post.getHeaderField(StreamableHttpTransport.MCP_SESSION_ID);
 
@@ -463,6 +565,15 @@ public class StreamableHttpTransportTest {
     private void writeBody(HttpURLConnection connection) throws Exception {
         OutputStream output = connection.getOutputStream();
         output.write("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}".getBytes(StandardCharsets.UTF_8));
+        output.close();
+    }
+
+    private void writeInitializeBody(HttpURLConnection connection) throws Exception {
+        OutputStream output = connection.getOutputStream();
+        output.write(("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
+                + "\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},"
+                + "\"clientInfo\":{\"name\":\"test\",\"version\":\"1.0.0\"}}"
+                + "}").getBytes(StandardCharsets.UTF_8));
         output.close();
     }
 
