@@ -246,6 +246,13 @@ public final class McpConfigLoader {
                 return null;
             }
         }
+        if (targetType == long.class || targetType == Long.class) {
+            try {
+                return Long.parseLong(value.trim());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
         if (targetType == boolean.class || targetType == Boolean.class) {
             return Boolean.parseBoolean(value.trim());
         }

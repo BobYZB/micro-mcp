@@ -104,6 +104,17 @@ public class McpConfigLoaderTest {
     }
 
     @Test
+    public void testSystemPropertyOverridesLongValue() {
+        setSystemProperty("micro-mcp.security.rateLimitWindowMs", "12345");
+        try {
+            McpServerConfig config = McpConfigLoader.fromProperties(new Properties());
+            assertEquals(12345L, config.getSecurity().getRateLimitWindowMs());
+        } finally {
+            clearSystemProperty("micro-mcp.security.rateLimitWindowMs");
+        }
+    }
+
+    @Test
     public void testSystemPropertyOverrideAppliesAfterJsonLoad() throws Exception {
         setSystemProperty("micro-mcp.transport.host", "0.0.0.0");
         try {
