@@ -163,7 +163,9 @@ public class ModernEndToEndTest {
     }
 
     private Map<String, String> modernHeaders() {
-        return new java.util.HashMap<String, String>();
+        Map<String, String> headers = new java.util.HashMap<String, String>();
+        headers.put(StreamableHttpTransport.MCP_PROTOCOL_VERSION, "2026-07-28");
+        return headers;
     }
 
     private Map<String, String> legacyHeaders() {

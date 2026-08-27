@@ -31,11 +31,21 @@ public final class ProtocolEraDetector {
         String header = getHeaderIgnoreCase(context.getHeaders(), ProtocolVersion.HEADER_NAME);
         if (header != null) {
             ProtocolVersion version = ProtocolVersion.parse(header);
-            if (version != null) {
+            if (version != null && version.isSupported()) {
                 return version.getEra();
             }
             ProtocolVersion fallback = ProtocolVersion.parse(defaultProtocolVersion);
             return fallback != null ? fallback.getEra() : ProtocolEra.MODERN;
+        }
+
+        if (request != null && "initialize".equals(request.getMethod()) && request.getParams() != null) {
+            Object requestedVersion = request.getParams().get("protocolVersion");
+            if (requestedVersion != null) {
+                ProtocolVersion version = ProtocolVersion.parse(requestedVersion.toString());
+                if (version != null) {
+                    return version.getEra();
+                }
+            }
         }
 
         Object meta = request != null && request.getParams() != null

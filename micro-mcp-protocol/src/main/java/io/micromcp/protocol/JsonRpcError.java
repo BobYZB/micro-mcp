@@ -29,6 +29,9 @@ public class JsonRpcError {
     /** Rate limit exceeded. */
     public static final int RATE_LIMIT_EXCEEDED = -32003;
 
+    /** Protocol version not supported. */
+    public static final int VERSION_NOT_SUPPORTED = -32004;
+
     private final int code;
     private final String message;
     private final Object data;

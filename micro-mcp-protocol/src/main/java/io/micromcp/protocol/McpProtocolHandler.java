@@ -2,6 +2,7 @@ package io.micromcp.protocol;
 
 import io.micromcp.core.ListChangedListener;
 import io.micromcp.core.McpRegistry;
+import io.micromcp.core.ProtocolVersion;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -149,14 +150,16 @@ public class McpProtocolHandler extends AbstractProtocolHandler {
             return result;
         }
 
-        private String negotiateProtocolVersion(Map<String, Object> params) {
+        private String negotiateProtocolVersion(Map<String, Object> params) throws JsonRpcException {
             if (params != null && params.get("protocolVersion") != null) {
                 String requested = String.valueOf(params.get("protocolVersion"));
-                if ("2025-11-25".equals(requested)
-                        || "2025-06-18".equals(requested)
-                        || "2024-11-05".equals(requested)) {
-                    return requested;
+                ProtocolVersion version = ProtocolVersion.parse(requested);
+                if (version != null && version.isSupported()) {
+                    return version.getValue();
                 }
+                throw new JsonRpcException(new JsonRpcError(
+                        JsonRpcError.VERSION_NOT_SUPPORTED,
+                        "Protocol version not supported: " + requested));
             }
             return LATEST_PROTOCOL_VERSION;
         }
